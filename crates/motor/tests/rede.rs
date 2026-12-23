@@ -110,6 +110,35 @@ async fn criterio_13_limite_global_vale_para_a_soma_e_muda_na_hora() {
 }
 
 #[tokio::test]
+async fn criterio_13_pausar_um_download_nao_tira_velocidade_dos_outros() {
+    let limite = Arc::new(Limite::novo(por_segundo(MIB)));
+    let cenas = [Cena::nova(), Cena::nova()];
+    let controles = [(); 2].map(|()| Controle::com_limite_global(Arc::clone(&limite)));
+    let tempos = tempos();
+    let downloads = ["/c13-pausa/a.bin", "/c13-pausa/b.bin"].into_iter().zip(&cenas).zip(&controles);
+    let downloads = downloads.map(|((caminho, cena), controle)| {
+        publicar(caminho, 64 * MIB, |_| {});
+        cena.baixar_com(caminho, &tempos, controle)
+    });
+    let medida = async {
+        // Tempo para as reservas chegarem ao maior tamanho. Com limite menor, um bloco só já mudaria a
+        // média de 10 s em mais de 10%.
+        sleep(Duration::from_secs(12)).await;
+        controles[0].pausar();
+        let (antes, comeco) = (controles[1].foto().baixados, Instant::now());
+        sleep(Duration::from_secs(10)).await;
+        let baixados = controles[1].foto().baixados - antes;
+        controles[1].pausar();
+        baixados as f64 / comeco.elapsed().as_secs_f64() / MIB as f64
+    };
+
+    let (_, medida) = no_prazo(async { tokio::join!(futures_util::future::join_all(downloads), medida) }).await;
+
+    println!("critério 13, com o outro pausado: {medida:.3} do limite");
+    assert!((0.85..=1.10).contains(&medida), "{medida} do limite");
+}
+
+#[tokio::test]
 async fn criterio_37_esperar_pelo_limite_nao_conta_como_silencio() {
     let cena = Cena::nova();
     let (origem, rota) = publicar("/c37/arquivo.bin", 128 * KIB, |_| {});

@@ -16,7 +16,7 @@ use tokio::time::timeout;
 use crate::dominio::estado::{Erro, Tempos, Tentativas};
 use crate::dominio::nome;
 use crate::dominio::validador::{Cabecalhos, Validador, aceita_trechos};
-use crate::limite::Limite;
+use crate::limite::{Limite, Reserva};
 
 const REDIRECIONAMENTOS: usize = 10;
 
@@ -76,15 +76,9 @@ impl Rede {
     }
 
     /// Segura a conexão até os limites deixarem passar mais estes bytes.
-    pub async fn reservar(&self, bytes: usize) {
-        for limite in &self.limites {
-            limite.reservar(bytes).await;
-        }
-    }
-
-    /// Acerta a reserva com o tamanho do que chegou.
-    pub fn acertar(&self, reservados: usize, recebidos: usize) {
-        self.limites.iter().for_each(|limite| limite.acertar(reservados, recebidos));
+    pub async fn reservar(&self, bytes: usize) -> [Reserva<'_>; 2] {
+        let [deste, de_todos] = &self.limites;
+        [deste.reservar(bytes).await, de_todos.reservar(bytes).await]
     }
 
     /// Faz um pedido e espera só o cabeçalho, dentro do prazo de silêncio.

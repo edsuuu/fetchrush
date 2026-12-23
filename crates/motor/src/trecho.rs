@@ -120,10 +120,11 @@ pub(crate) async fn receber(
     let mut palpite = *BLOCO.start();
     while let Some((posicao, fim)) = falta() {
         let reservados = (fim - posicao).min(palpite as u64) as usize;
-        rede.reservar(reservados).await;
+        let mut reservas = rede.reservar(reservados).await;
         let chegou = timeout(silencio, resposta.chunk()).await;
         let tamanho = if let Ok(Ok(Some(dados))) = &chegou { dados.len() } else { 0 };
-        rede.acertar(reservados, tamanho);
+        reservas.iter_mut().for_each(|reserva| reserva.recebidos = tamanho);
+        drop(reservas);
         palpite = (2 * tamanho).clamp(*BLOCO.start(), *BLOCO.end());
         let mut dados = match chegou {
             Err(_) => return Err(Falha::Passageira(Erro::Silencio(silencio), None)),

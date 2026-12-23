@@ -15,60 +15,76 @@ pub struct Balde {
     cobrado: f64,
     /// Bytes que a taxa já liberou.
     pago: f64,
+    /// Reservas de quem saiu da fila antes da vez.
+    desistencias: Vec<Senha>,
     visto: Instant,
 }
 
-/// A vez de uma reserva: o total cobrado até ela.
+/// A vez de uma reserva: ela ocupa os últimos `bytes` do total cobrado `ate` ela.
 #[derive(Debug, Clone, Copy)]
-pub struct Senha(f64);
+pub struct Senha {
+    ate: f64,
+    bytes: f64,
+}
 
 impl Balde {
     /// `taxa` em bytes por segundo. Vazia, não segura ninguém.
     pub fn novo(taxa: Option<NonZeroU64>, agora: Instant) -> Self {
-        Self { taxa, cobrado: 0.0, pago: 0.0, visto: agora }
+        Self { taxa, cobrado: 0.0, pago: 0.0, desistencias: Vec::new(), visto: agora }
     }
 
     /// Quem já esperava passa a esperar pela taxa nova.
     pub fn mudar(&mut self, taxa: Option<NonZeroU64>, agora: Instant) {
         self.passar(agora);
         self.taxa = taxa;
-        if taxa.is_none() {
-            self.pago = self.cobrado;
-        }
+        self.passar(agora);
     }
 
     pub fn reservar(&mut self, bytes: usize, agora: Instant) -> Senha {
         self.passar(agora);
-        self.cobrado += bytes as f64;
-        Senha(self.cobrado)
+        let bytes = bytes as f64;
+        self.cobrado += bytes;
+        Senha { ate: self.cobrado, bytes }
     }
 
-    /// Troca o palpite pelo que chegou. O que sobrou adianta a vez dos próximos.
-    pub fn acertar(&mut self, reservados: usize, recebidos: usize, agora: Instant) {
+    /// Troca o palpite pelo que chegou. O que sobrou adianta a vez dos próximos. Quem desiste antes da
+    /// vez só adianta quem está atrás: dar o crédito a todos soltaria de uma vez quem está na frente.
+    pub fn acertar(&mut self, senha: Senha, recebidos: usize, agora: Instant) {
         self.passar(agora);
-        self.cobrado += recebidos.saturating_sub(reservados) as f64;
-        self.pago += reservados.saturating_sub(recebidos) as f64;
+        if self.pago < senha.ate {
+            self.desistencias.push(senha);
+            return;
+        }
+        let recebidos = recebidos as f64;
+        self.cobrado += (recebidos - senha.bytes).max(0.0);
+        self.pago += (senha.bytes - recebidos).max(0.0);
     }
 
     /// Quanto falta para a vez da senha, com a taxa de agora. `None` se já chegou.
     pub fn falta(&mut self, senha: Senha, agora: Instant) -> Option<Duration> {
         self.passar(agora);
         let taxa = self.taxa?.get() as f64;
-        (self.pago < senha.0).then(|| Duration::from_secs_f64((senha.0 - self.pago) / taxa))
+        let vagos = self.desistencias.iter().filter(|vaga| vaga.ate < senha.ate).map(|vaga| vaga.bytes).sum::<f64>();
+        (self.pago < senha.ate).then(|| Duration::from_secs_f64((senha.ate - vagos - self.pago).max(0.0) / taxa))
     }
 
     fn passar(&mut self, agora: Instant) {
         let passou = agora.saturating_duration_since(self.visto);
         self.visto = agora;
-        self.pago = match self.taxa {
-            None => self.cobrado,
-            Some(taxa) => {
-                let taxa = taxa.get() as f64;
-                let teto = self.cobrado + taxa * FOLGA.as_secs_f64();
-                // Crédito devolvido pode passar do teto: é tempo que alguém já esperou.
-                (self.pago + taxa * passou.as_secs_f64()).min(teto).max(self.pago)
-            }
+        let Some(taxa) = self.taxa else {
+            self.pago = self.cobrado;
+            self.desistencias.clear();
+            return;
         };
+        let taxa = taxa.get() as f64;
+        let vagos = self.desistencias.iter().map(|vaga| vaga.bytes).sum::<f64>();
+        let teto = self.cobrado - vagos + taxa * FOLGA.as_secs_f64();
+        // Crédito devolvido pode passar do teto: é tempo que alguém já esperou.
+        self.pago = (self.pago + taxa * passou.as_secs_f64()).min(teto).max(self.pago);
+        // A vez de quem desistiu não gasta tempo.
+        while let Some(indice) = self.desistencias.iter().position(|vaga| vaga.ate - vaga.bytes <= self.pago) {
+            self.pago += self.desistencias.swap_remove(indice).bytes;
+        }
     }
 }
 
@@ -98,15 +114,35 @@ mod testes {
     #[test]
     fn acertar_o_palpite_atrasa_ou_adianta_os_proximos_sem_travar_ninguem() {
         let (mut balde, agora) = com_taxa(1000);
-        let na_fila = balde.reservar(1000, agora);
+        let [maior, menor, na_fila] = [500, 1000, 1000].map(|bytes| balde.reservar(bytes, agora));
+        let agora = agora + 3 * SEGUNDO / 2;
 
-        balde.acertar(500, 1500, agora);
+        balde.acertar(maior, 1500, agora);
         let depois_do_maior = balde.reservar(500, agora);
+        assert_eq!(balde.falta(na_fila, agora), Some(SEGUNDO));
         assert_eq!(balde.falta(depois_do_maior, agora), Some(5 * SEGUNDO / 2));
 
-        balde.acertar(1000, 0, agora);
+        balde.acertar(menor, 0, agora);
         assert_eq!(balde.falta(na_fila, agora), None);
         assert_eq!(balde.falta(depois_do_maior, agora), Some(3 * SEGUNDO / 2));
+    }
+
+    #[test]
+    fn quem_desiste_na_fila_adianta_so_quem_esta_atras() {
+        let (mut balde, agora) = com_taxa(1000);
+        let [frente, desiste, atras, tambem_desiste] = [(); 4].map(|()| balde.reservar(1000, agora));
+
+        balde.acertar(desiste, 0, agora);
+        balde.acertar(tambem_desiste, 0, agora);
+
+        assert_eq!(balde.falta(frente, agora), Some(SEGUNDO));
+        assert_eq!(balde.falta(atras, agora), Some(2 * SEGUNDO));
+        assert_eq!(balde.falta(frente, agora + SEGUNDO), None);
+        assert_eq!(balde.falta(atras, agora + SEGUNDO), Some(SEGUNDO));
+        assert_eq!(balde.falta(atras, agora + 2 * SEGUNDO), None);
+        let depois = agora + 3600 * SEGUNDO;
+        let novo = balde.reservar(1100, depois);
+        assert_eq!(balde.falta(novo, depois), Some(SEGUNDO), "desistência não vira rajada");
     }
 
     #[test]
@@ -116,7 +152,7 @@ mod testes {
         for _ in 0..10 {
             let senha = balde.reservar(1000, agora);
             agora += balde.falta(senha, agora).unwrap_or_default();
-            balde.acertar(1000, 500, agora);
+            balde.acertar(senha, 500, agora);
         }
         let segundos = (agora - comeco).as_secs_f64();
         assert!((5.0..=5.6).contains(&segundos), "5000 bytes a 1000 B/s levaram {segundos} s");

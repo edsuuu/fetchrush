@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 
 use tokio::time::sleep;
 
-use crate::dominio::limite::Balde;
+use crate::dominio::limite::{Balde, Senha};
 use crate::travar;
 
-/// De quanto em quanto tempo quem espera confere se o limite mudou.
-const CONFERIR: Duration = Duration::from_millis(250);
+/// De quanto em quanto tempo quem espera confere se algo mudou.
+pub(crate) const CONFERIR: Duration = Duration::from_millis(250);
 
 /// Limite de velocidade que pode mudar com o download andando. O mesmo pode valer para vários
 /// downloads. O padrão é sem limite.
@@ -31,16 +31,29 @@ impl Limite {
         travar(&self.0).mudar(taxa, Instant::now());
     }
 
-    pub(crate) fn acertar(&self, reservados: usize, recebidos: usize) {
-        travar(&self.0).acertar(reservados, recebidos, Instant::now());
-    }
-
-    pub(crate) async fn reservar(&self, bytes: usize) {
+    /// Espera a vez de receber mais estes bytes.
+    pub(crate) async fn reservar(&self, bytes: usize) -> Reserva<'_> {
         let senha = travar(&self.0).reservar(bytes, Instant::now());
+        // Antes da espera: a conexão pode ser cancelada no meio dela.
+        let reserva = Reserva { limite: self, senha, recebidos: 0 };
         loop {
             let falta = travar(&self.0).falta(senha, Instant::now());
-            let Some(falta) = falta else { return };
+            let Some(falta) = falta else { return reserva };
             sleep(falta.min(CONFERIR)).await;
         }
+    }
+}
+
+/// Bytes já cobrados do limite. Ao sair de cena devolve os que não chegaram, também quando a
+/// conexão é cancelada: o limite pode ser de outros downloads, que esperariam por eles.
+pub(crate) struct Reserva<'a> {
+    limite: &'a Limite,
+    senha: Senha,
+    pub recebidos: usize,
+}
+
+impl Drop for Reserva<'_> {
+    fn drop(&mut self) {
+        travar(&self.limite.0).acertar(self.senha, self.recebidos, Instant::now());
     }
 }
