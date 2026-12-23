@@ -292,7 +292,10 @@ fn baixar_com_json_sai_em_linhas_com_o_andamento_e_os_trechos() {
     assert!(linhas.iter().any(andando), "{linhas:?}");
     let ultima = linhas.last().unwrap();
     assert_eq!(ultima["situacao"]["tipo"], "concluido");
-    assert_eq!(ultima["situacao"]["caminho"].as_str(), cena.destino().join("a.bin").to_str());
+    // Os dois lados pela pasta real: no macOS, o `/var` do `TMPDIR` é um atalho para `/private/var`.
+    let real = |caminho: PathBuf| fs::canonicalize(caminho).unwrap();
+    let informado = PathBuf::from(ultima["situacao"]["caminho"].as_str().unwrap());
+    assert_eq!(real(informado), real(cena.destino().join("a.bin")));
     assert_eq!(ultima["baixados"], ultima["total"]);
 }
 
