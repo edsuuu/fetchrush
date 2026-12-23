@@ -75,10 +75,10 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
    4. apaga o `.puxa`;
    5. marca "concluído" no `estado.json` e apaga o diário.
    Onde o sistema de arquivos não aceita link (exFAT, FAT32), o item 3 vira conferir que o nome está livre e renomear. Aí sobra uma janela de milésimos, registrada como limite no README.
-8. **Retomada.** Lê o diário e decide pela fase:
+8. **Retomada.** Lê o diário e confere a pasta de destino. Pasta que não existe ou não abre é erro de disco, com o diário mantido: num disco desligado todo arquivo parece ausente. Com a pasta no ar, decide pela fase:
    - `finalizando` e o nome final existe com o tamanho gravado: apaga o `.puxa` que tiver sobrado e marca "concluído", sem falar com o servidor. Se o nome final não existe e o `.puxa` existe, refaz o passo 7 a partir do item 3.
    - `baixando` em modo trechos: refaz a sonda **na URL final guardada**. Validador e total iguais e `.puxa` com `N` bytes: continua das posições do diário. Se a URL final falhou (403, 404, 410, redirecionou ou não conectou), refaz a sonda a partir da URL original e continua só se o validador e o total forem os guardados, já com a URL final nova.
-   - fluxo único, qualquer diferença, diário ilegível ou `.puxa` ausente: recomeça do zero.
+   - fluxo único, qualquer diferença, diário ilegível ou `.puxa` ausente: recomeça do zero. Ausente é o sistema dizer que o arquivo não existe, com a pasta lá; permissão negada ou falha de leitura, no `.puxa` ou no diário, é erro e não apaga nada.
 9. **Recomeço por mudança.** Para todas as conexões, apaga `.puxa` e diário, registra "o arquivo mudou no servidor" e volta ao passo 2, pela URL original. Depois de 3 recomeços seguidos o Puxa não insiste nem desiste: passa para fluxo único, em que uma resposta só é sempre uma versão só, e registra "o servidor não manteve a mesma versão entre os pedidos". Daí em diante vale o limite de reinícios do fluxo único.
 
 ### As regras que impedem arquivo corrompido
@@ -197,6 +197,7 @@ Limite registrado no README: dois `puxa baixar` ao mesmo tempo só com pastas de
 | Servidor não informa o tamanho | Fluxo único sem porcentagem. Com chunked, corte é falha. Sem chunked, conclui com o aviso "o servidor não informou o tamanho" |
 | Página HTML no lugar do arquivo | "Erro: o servidor devolveu uma página, talvez peça login"; o nome final não aparece |
 | Nome final ocupado na hora de concluir | O link falha, o arquivo sai como `nome (1).ext`; o outro fica intacto |
+| Pasta de destino fora do ar (disco externo desligado) ou `.puxa` que não abre | "Erro: disco", com o motivo; o diário fica. Com a pasta de volta, continua de onde parou |
 | Morte durante a finalização | A fase `finalizando` do diário fecha o download na volta, sem baixar de novo |
 | Disco cheio ou sem permissão | "Erro" com o motivo do sistema; o diário fica coerente e a retomada funciona depois |
 | Processo morto | Diário e `.puxa` coerentes pela regra I1; retoma |

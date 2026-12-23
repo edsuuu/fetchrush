@@ -107,4 +107,5 @@ Todos conferidos em `127.0.0.1`, com arquivos gerados na hora e o servidor de fa
 - Servidor que ignora `Range` e corta a conexão toda vez não tem saída: depois de 5 reinícios o Puxa para com erro.
 - Com "assumir downloads" ligado, se o servidor aceita o primeiro pedido do Puxa e recusa os seguintes, o navegador já foi cancelado: a pessoa repete o download pelo navegador.
 - Em disco que não aceita link (exFAT, FAT32), a troca do `.puxa` pelo nome final tem uma janela de milésimos em que outro programa pode criar o mesmo nome e ser sobrescrito.
+- Disco externo desligado cuja pasta de montagem continua existindo vazia (comum no Linux, com `/mnt/disco`): se o destino é a própria pasta de montagem, o Puxa vê a pasta sem o `.puxa`, entende que ele foi apagado e recomeça do zero. Com o destino numa subpasta do disco, ele para com erro e continua quando o disco volta.
 - Download que exige sessão do navegador falha na v1 (sem cookies).
