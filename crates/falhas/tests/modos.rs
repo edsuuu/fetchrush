@@ -1,6 +1,6 @@
 //! Confere pelo socket, sem cliente HTTP no meio, que cada modo falha do jeito prometido.
 
-use std::io::{ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
@@ -116,6 +116,7 @@ fn troca_de_versao_depois_dos_bytes_combinados() {
     assert!(antes.status == 206 && antes.tem("ETag: \"v1\""));
     assert!(depois.status == 200 && depois.tem("ETag: \"v2\"") && depois.corpo == nova[..]);
     assert_eq!(honra.pedidos_depois_da_troca(), 1);
+    assert_eq!(honra.if_ranges(), vec![Some("\"v1\"".to_owned()); 2]);
     assert!(ignorado.status == 206 && ignorado.tem("ETag: \"v2\"") && ignorado.corpo == nova[..100]);
 }
 
@@ -202,4 +203,32 @@ fn gerar_repete_o_conteudo_da_mesma_semente() {
     assert_ne!(gerar(1, 1003), gerar(2, 1003));
     assert_eq!(puxa_falhas::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     let _: Arc<[u8]> = gerar(1, 0);
+}
+
+/// A sonda larga a conexão ao ler o cabeçalho e abre a próxima. Não são duas ao mesmo tempo, mas o
+/// servidor contava assim quando dormia depois do último byte para manter a taxa.
+#[test]
+fn pedidos_em_sequencia_nao_contam_como_simultaneos() {
+    let em_sequencia = |rota: usize| {
+        let caminho = format!("/sequencia-{rota}");
+        let rota = SERVIDOR.publicar(&caminho, Modo { taxa: Some(1024 * 1024), ..arquivo(1) });
+        for _ in 0..200 {
+            let mut conexao = TcpStream::connect(("127.0.0.1", SERVIDOR.porta())).unwrap();
+            write!(conexao, "GET {caminho} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+            let mut resposta = BufReader::new(conexao);
+            let mut linha = String::new();
+            while linha != "\r\n" {
+                linha.clear();
+                resposta.read_line(&mut linha).unwrap();
+            }
+        }
+        rota.pico()
+    };
+
+    let picos: Vec<_> = std::thread::scope(|escopo| {
+        let sequencias: Vec<_> = (0..16).map(|rota| escopo.spawn(move || em_sequencia(rota))).collect();
+        sequencias.into_iter().map(|sequencia| sequencia.join().unwrap()).collect()
+    });
+
+    assert_eq!(picos, [1; 16]);
 }

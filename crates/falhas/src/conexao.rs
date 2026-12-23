@@ -25,11 +25,10 @@ pub(crate) async fn atender<F: AsyncRead + AsyncWrite>(fluxo: F, rotas: &Rotas) 
     let modo = travar(&rota.modo).clone();
     let (resposta, vaga) = rota.receber(&pedido, &modo);
     tokio::select! {
-        resultado = enviar(&mut escrita, &rota, &modo, resposta) => resultado?,
+        resultado = enviar(&mut escrita, &rota, &modo, resposta, vaga) => resultado?,
         // O cliente saiu: sem isto a conexão pendurada ficaria contada como aberta para sempre.
         _ = leitura.read_u8() => return Ok(()),
     }
-    drop(vaga);
     escrita.shutdown().await
 }
 
@@ -91,6 +90,7 @@ impl Rota {
         contagem.pedidos.push(Registro {
             status: resposta.status,
             intervalo: pedido.intervalo,
+            if_range: pedido.if_range.clone(),
             depois_da_troca: troca.is_some(),
         });
         if recusa.is_some() {
@@ -120,12 +120,11 @@ async fn enviar(
     rota: &Rota,
     modo: &Modo,
     resposta: Resposta,
+    mut vaga: Option<Vaga>,
 ) -> io::Result<()> {
     if modo.cala && rota.estraga(modo) {
         return std::future::pending().await;
     }
-    escrita.write_all(cabecalho(&resposta).as_bytes()).await?;
-
     let lixo = vec![0xEE; resposta.lixo as usize];
     let corpo = [&resposta.conteudo[resposta.inicio..resposta.fim], &lixo];
     let tamanho = corpo.iter().map(|parte| parte.len()).sum::<usize>();
@@ -134,33 +133,45 @@ async fn enviar(
     let chunked = modo.corpo == Corpo::Chunked && resposta.status == 200;
 
     let comeco = Instant::now();
-    // Blocos menores que a taxa de um décimo de segundo, para o ritmo ser contínuo.
+    // Blocos de até um décimo de segundo da taxa, para o ritmo ser contínuo.
     let bloco = modo.taxa.map_or(BLOCO, |taxa| (taxa as usize / 10).clamp(1, BLOCO));
     let mut enviados = 0;
+    let mut saida = cabecalho(&resposta).into_bytes();
     for pedaco in corpo.iter().flat_map(|parte| parte.chunks(bloco)) {
         let pedaco = &pedaco[..pedaco.len().min(limite.map_or(usize::MAX, |limite| limite - enviados))];
         if pedaco.is_empty() {
             break;
         }
-        if chunked {
-            escrita.write_all(format!("{:x}\r\n", pedaco.len()).as_bytes()).await?;
-        }
-        escrita.write_all(pedaco).await?;
-        if chunked {
-            escrita.write_all(b"\r\n").await?;
-        }
-        enviados += pedaco.len();
-        travar(&rota.contagem).bytes += pedaco.len() as u64;
-        if let Some(taxa) = modo.taxa {
+        if let Some(taxa) = modo.taxa.filter(|_| enviados > 0) {
             tokio::time::sleep_until(comeco + Duration::from_secs_f64(enviados as f64 / taxa as f64)).await;
         }
+        if chunked {
+            saida.extend_from_slice(format!("{:x}\r\n", pedaco.len()).as_bytes());
+        }
+        saida.extend_from_slice(pedaco);
+        if chunked {
+            saida.extend_from_slice(b"\r\n");
+        }
+        enviados += pedaco.len();
+        // O cliente que recebe o último byte já pode abrir outra conexão, antes de esta tarefa
+        // voltar do `write`. Soltar a vaga depois contaria duas onde há uma.
+        if enviados == tamanho {
+            vaga = None;
+        }
+        escrita.write_all(&saida).await?;
+        saida.clear();
+        travar(&rota.contagem).bytes += pedaco.len() as u64;
     }
-    escrita.flush().await?;
-    if limite.is_some() && modo.corta_em.is_none() {
-        return std::future::pending().await;
+    if limite.is_some() {
+        escrita.write_all(&saida).await?;
+        if modo.corta_em.is_none() {
+            return std::future::pending().await;
+        }
+        return Ok(());
     }
-    if chunked && limite.is_none() {
-        escrita.write_all(b"0\r\n\r\n").await?;
+    drop(vaga);
+    if chunked {
+        saida.extend_from_slice(b"0\r\n\r\n");
     }
-    Ok(())
+    escrita.write_all(&saida).await
 }

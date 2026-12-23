@@ -103,6 +103,7 @@ struct Contagem {
 struct Registro {
     status: u16,
     intervalo: Option<(u64, u64)>,
+    if_range: Option<String>,
     depois_da_troca: bool,
 }
 
@@ -119,6 +120,13 @@ impl Rota {
     /// Intervalos pedidos, na ordem de chegada, sem contar pedidos sem `Range`.
     pub fn intervalos(&self) -> Vec<(u64, u64)> {
         travar(&self.contagem).pedidos.iter().filter_map(|pedido| pedido.intervalo).collect()
+    }
+
+    /// O `If-Range` de cada pedido com `Range`, na mesma ordem de `intervalos`.
+    pub fn if_ranges(&self) -> Vec<Option<String>> {
+        let contagem = travar(&self.contagem);
+        let com_intervalo = contagem.pedidos.iter().filter(|pedido| pedido.intervalo.is_some());
+        com_intervalo.map(|pedido| pedido.if_range.clone()).collect()
     }
 
     pub fn pedidos_depois_da_troca(&self) -> usize {
