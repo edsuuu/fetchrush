@@ -8,13 +8,13 @@ Stack: Rust 1.97.1 (edição 2024), `reqwest` 0.13.5 sobre `tokio` 1.55.0, inter
 crates/motor     puxa-motor   biblioteca: tudo que baixa, guarda e agenda
   dominio/       puro, sem rede, disco, relógio nem tokio
     trechos      mapa de trechos, divisão dinâmica, foto para o diário
-    validador    ETag e Last-Modified, leitura de Content-Range, decisão por resposta
+    validador    ETag e Last-Modified (forte ou não), leitura de Content-Range, decisão por resposta
     nome         nome de arquivo seguro, Content-Disposition, categoria pela extensão
     limite       balde de fichas (o instante entra como parâmetro)
     agenda       horário da fila -> ligar, desligar ou nada (a hora entra como parâmetro)
     estado       tipos: Download, Fila, Categoria, Ajustes, Estado, Erro
-  sonda          primeiro pedido: descobre modo, tamanho, validador e nome
-  trecho         uma conexão: pede o intervalo, confere a resposta, entrega blocos
+  sonda          primeiro pedido: descobre URL final, modo, tamanho, validador e nome
+  trecho         uma conexão: pede o intervalo (ou o arquivo todo), confere a resposta, entrega blocos
   escritor       uma thread por download: escreve, avança posição, sincroniza, grava o diário
   diario         leitura e gravação atômica do diário de um download
   servico        filas, agenda, comandos, foto para quem exibe, estado.json, trava de instância
@@ -34,23 +34,51 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
 ## Fluxo de um download
 
 1. **Entrada.** `Servico::adicionar(url, pasta, fila, tamanho_esperado)` valida a URL (só `http` e `https`, sem credencial, até 8 KiB) e grava o download em `estado.json` como "na fila".
-2. **Sonda.** `GET` com `Range: bytes=0-0` e `Accept-Encoding: identity`.
-   - 206 com `Content-Range: bytes 0-0/N` e validador forte (ETag sem `W/`, ou `Last-Modified` quando não há ETag): modo **trechos**, total `N`.
-   - 200: o servidor ignora `Range`. Modo **fluxo único**, e o corpo desta mesma resposta já é o arquivo.
-   - 206 sem validador forte: modo fluxo único, com novo `GET` sem `Range`.
-   - `Content-Encoding` diferente de `identity`, tamanho diferente do `tamanho_esperado`, 4xx e 5xx: erro.
+2. **Sonda.** `GET` com `Range: bytes=0-0` e `Accept-Encoding: identity`. O endereço que respondeu depois dos redirecionamentos é a **URL final**: vai para o diário, e todo pedido seguinte deste download vai direto a ela, nunca de novo à original. Assim um redirecionador de espelhos não espalha os trechos por servidores com validadores diferentes.
+
+   | Resposta | Modo |
+   |---|---|
+   | 206 com `Content-Range: bytes 0-0/N` e validador forte | **trechos**, total `N` |
+   | 206 sem validador forte, ou com total `*` | **fluxo único**, com novo `GET` sem `Range` na URL final |
+   | 200 com `Content-Length: N` | **fluxo único** de tamanho `N`; o corpo desta mesma resposta já é o arquivo |
+   | 200 sem `Content-Length` | **fluxo único sem tamanho**; o corpo desta resposta já é o arquivo |
+   | 416 | o arquivo pode ter 0 byte, e aí `bytes=0-0` não tem como ser atendido: repete o `GET` sem `Range`, uma vez, e segue pela linha do 200 |
+   | outro 4xx | erro |
+   | 5xx | tenta de novo pela regra de tentativas; depois, erro |
+
+   Validador forte é o ETag sem `W/`. Sem ETag, o `Last-Modified` só vale como forte quando a mesma resposta traz um `Date` pelo menos 1 segundo depois dele (RFC 9110, 8.8.2.2): antes disso o arquivo ainda pode ser regravado dentro do mesmo segundo sem a data mudar. Sem `Date`, ou com `Date` igual, fluxo único.
+
+   Antes de aceitar o primeiro byte, em qualquer modo:
+   - tamanho diferente do `tamanho_esperado`, ou não informado quando ele foi passado: erro;
+   - `Content-Type` `text/html` ou `application/xhtml+xml` e nome que não termina em `.html`, `.htm` ou `.xhtml`: "erro: o servidor devolveu uma página, talvez peça login";
+   - `Content-Encoding` diferente de `identity`: erro com o motivo, salvo quando o nome já termina na extensão daquela compressão (`gzip` e `x-gzip` com `.gz` e `.tgz`, `br` com `.br`, `zstd` com `.zst`). Nesse caso o servidor só rotulou errado um arquivo que já é comprimido, e os bytes são gravados como vieram (o `reqwest` sem as features de compressão não mexe neles).
+
    O nome sai do `Content-Disposition` ou do fim da URL e passa por `dominio::nome`. A categoria sai da extensão e define a pasta quando o usuário não escolheu outra.
-3. **Arquivo parcial.** `pasta/nome.ext.puxa`, criado com `create_new` e tamanho `N` (esparso). O nome é reservado procurando um livre entre `nome.ext` e `nome (1).ext`, olhando também os `.puxa`.
-4. **Trechos.** O mapa começa com `min(conexões, N / 1 MiB)` trechos iguais. Cada conexão pede `Range: bytes=a-b` com `If-Range: <validador>` e confere a resposta antes de aceitar um byte:
+3. **Arquivo parcial.** `pasta/nome.ext.puxa`, criado com `create_new`. Com tamanho conhecido nasce com `N` bytes (esparso); sem tamanho nasce vazio e cresce. O nome é reservado procurando um livre entre `nome.ext` e `nome (1).ext`, olhando também os `.puxa`.
+4. **Trechos.** O mapa começa com `clamp(N / 1 MiB, 1, conexões)` trechos iguais: arquivo menor que 1 MiB tem um trecho, nunca zero. Um mapa vazio não existe; a função que cria o mapa recusa `N = 0`, que só chega pelo fluxo único. Cada conexão pede `Range: bytes=a-b` à URL final, com `If-Range: <validador>`, e confere a resposta antes de aceitar um byte:
    - 200: o arquivo mudou. Recomeço.
    - 206 com ETag ou `Last-Modified` diferente do guardado, ou total diferente: mudou. Recomeço.
    - 206 com início diferente do pedido: erro, nada é escrito.
    - blocos além do fim do trecho são descartados.
    Quando uma conexão termina, `trechos::proximo` entrega um trecho parado ou a metade final do maior trecho ativo (se sobrarem 2 MiB ou mais). O dono do trecho dividido vê o fim menor e para ali.
-5. **Escritor.** As conexões mandam `(posição, bloco)` por canal limitado (64 blocos) para a thread do download. Ela escreve com escrita posicional e só então avança a posição do trecho. A cada 1 s, e em pausa, erro ou fim de trecho: tira a foto do mapa, chama `sync_data` e grava o diário (`tmp`, `fsync`, `rename`).
-6. **Fim.** Mapa completo e sem buraco, tamanho do arquivo igual a `N`: `sync_all`, confere de novo que o nome final está livre, renomeia `.puxa` para o nome final, apaga o diário e marca "concluído".
-7. **Retomada.** Lê o diário, refaz a sonda. Validador e total iguais e `.puxa` com tamanho `N`: continua das posições do diário. Qualquer diferença, diário ilegível ou `.puxa` ausente: recomeça do zero.
-8. **Recomeço por mudança.** Para todas as conexões, apaga `.puxa` e diário, registra "o arquivo mudou no servidor" e volta ao passo 2. Depois de 3 recomeços seguidos: erro.
+5. **Fluxo único.** Uma conexão, sem `Range`, escrevendo em ordem a partir do zero. Não há posição para retomar: toda falha trunca o `.puxa` e recomeça. O fim do arquivo depende do que o servidor informou:
+   - com `Content-Length: N`: acabou quando chegaram `N` bytes. Menos que isso é erro da conexão (o `reqwest` devolve erro) e conta como falha;
+   - sem tamanho e com `Transfer-Encoding: chunked`: acabou quando chega o bloco final do chunked. Conexão fechada antes dele é falha, nunca fim;
+   - sem tamanho e sem chunked: o corpo acaba quando o servidor fecha a conexão, e um corte é igual ao fim. Conclui com o aviso "o servidor não informou o tamanho", que fica no download concluído.
+   Sem tamanho, a foto para a tela leva só os bytes baixados e a velocidade: sem porcentagem e sem tempo restante.
+6. **Escritor.** As conexões mandam `(posição, bloco)` por canal limitado (64 blocos) para a thread do download. Ela escreve com escrita posicional e só então avança a posição do trecho. A cada 1 s, e em pausa, erro ou fim de trecho: tira a foto do mapa, chama `sync_data` e grava o diário (`tmp`, `fsync`, `rename`).
+7. **Fim.** Mapa completo e sem buraco e arquivo com `N` bytes (no fluxo único, o fim correto do passo 5), nesta ordem:
+   1. `sync_all` no `.puxa`;
+   2. o diário passa a dizer `finalizando`, com o nome final e o tamanho;
+   3. `std::fs::hard_link(.puxa, nome final)`. O link falha se o nome já existe; o `rename` sobrescreveria sem avisar, no Unix e no Windows. Nome ocupado: passa para `nome (1).ext`, volta ao item 2;
+   4. apaga o `.puxa`;
+   5. marca "concluído" no `estado.json` e apaga o diário.
+   Onde o sistema de arquivos não aceita link (exFAT, FAT32), o item 3 vira conferir que o nome está livre e renomear. Aí sobra uma janela de milésimos, registrada como limite no README.
+8. **Retomada.** Lê o diário e decide pela fase:
+   - `finalizando` e o nome final existe com o tamanho gravado: apaga o `.puxa` que tiver sobrado e marca "concluído", sem falar com o servidor. Se o nome final não existe e o `.puxa` existe, refaz o passo 7 a partir do item 3.
+   - `baixando` em modo trechos: refaz a sonda **na URL final guardada**. Validador e total iguais e `.puxa` com `N` bytes: continua das posições do diário. Se a URL final falhou (403, 404, 410, redirecionou ou não conectou), refaz a sonda a partir da URL original e continua só se o validador e o total forem os guardados, já com a URL final nova.
+   - fluxo único, qualquer diferença, diário ilegível ou `.puxa` ausente: recomeça do zero.
+9. **Recomeço por mudança.** Para todas as conexões, apaga `.puxa` e diário, registra "o arquivo mudou no servidor" e volta ao passo 2, pela URL original. Depois de 3 recomeços seguidos o Puxa não insiste nem desiste: passa para fluxo único, em que uma resposta só é sempre uma versão só, e registra "o servidor não manteve a mesma versão entre os pedidos". Daí em diante vale o limite de reinícios do fluxo único.
 
 ### As regras que impedem arquivo corrompido
 
@@ -59,10 +87,12 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
 | I1 | O diário nunca diz mais do que o disco tem: a posição só avança depois da escrita, e o diário só é gravado depois do `sync_data` da foto que ele descreve. |
 | I2 | Trecho só existe com validador forte. Todo pedido leva `If-Range`. |
 | I3 | Toda resposta 206 é conferida (início, total, validador) antes do primeiro byte. Nunca se escreve além do fim do trecho. |
-| I4 | O nome final só aparece por `rename`, com mapa completo e arquivo sincronizado. |
+| I4 | O nome final só aparece com mapa completo, arquivo sincronizado e o diário dizendo `finalizando`, e por operação que falha se o nome existe (`hard_link`). Nada na pasta do usuário é sobrescrito. |
 | I5 | Arquivo que mudou não é remendado: tudo é descartado. |
 | I6 | Uma instância por pasta de dados (`File::try_lock` em `trava`). Duas instâncias nunca escrevem o mesmo `.puxa`. |
-| I7 | Os trechos sempre cobrem `[0, N)` sem buraco nem sobreposição. Teste de propriedade com 10.000 sequências sorteadas de dividir, avançar e terminar. |
+| I7 | Os trechos sempre cobrem `[0, N)` sem buraco nem sobreposição, e o mapa nunca é vazio. Teste de propriedade com 10.000 sequências sorteadas de dividir, avançar e terminar, com `N` de 1 byte para cima. |
+| I8 | Todos os pedidos de um download vão à mesma URL final, a que a sonda guardou. Respostas de endereços diferentes nunca se juntam num arquivo. |
+| I9 | Todo download termina: em "concluído" ou em "erro" com motivo. Conexão muda tem tempo limite, falha sem progresso tem teto, e o fluxo único tem teto de reinícios. |
 
 Diário mais velho que o disco é seguro: ele afirma menos, e os bytes repetidos são regravados com o mesmo conteúdo, garantido pelo `If-Range`.
 
@@ -72,8 +102,10 @@ Diário mais velho que o disco é seguro: ele afirma menos, e os bytes repetidos
 - Comandos por canal: adicionar, pausar, retomar, remover, mover de fila, ligar e desligar fila, mudar ajustes.
 - Quem exibe lê `servico.foto()`: cópia da lista com progresso, velocidade, tempo restante e posições dos trechos. O app pede novo quadro a cada 100 ms enquanto houver download ativo; a CLI lê a cada 250 ms. Sem barramento de eventos.
 - Fila: nome, simultâneos (1 a 8), ligada ou desligada, agenda opcional (início, parada, todo dia ou uma vez). Fila "Principal" ligada, com 3 simultâneos. O agendador confere a cada 20 s com `agenda::acao(agenda, ultimo, agora)`.
-- Limite de velocidade: um balde global e um opcional por download. A conexão espera fichas antes de entregar o bloco ao escritor.
-- Tentativas: espera de 0,5 s a 30 s, dobrando; 8 falhas seguidas sem receber byte levam a "erro", com o diário mantido. `Retry-After` é respeitado até 60 s. 429 ou 503 em conexão extra reduz as conexões daquele download.
+- Limite de velocidade: um balde global e um opcional por download. A conexão espera fichas **antes de pedir o próximo bloco à rede**, fora do relógio de silêncio.
+- Tempos limite: 15 s para conectar (`connect_timeout` do `reqwest`) e 30 s de silêncio, isto é, esperando o cabeçalho da resposta ou o próximo bloco. O silêncio é medido com `tokio::time::timeout` em volta de cada `send()` e de cada `chunk()`, e só corre enquanto o Puxa está de fato esperando a rede. O `read_timeout` do `reqwest` não serve: o relógio dele continua correndo entre uma leitura e outra, então a espera por ficha ou por disco lento viraria "tempo esgotado" (conferido em `src/async_impl/body.rs` da 0.13.5). Não há tempo limite total: download grande demora. Sem esses valores o `reqwest` espera para sempre (`connect_timeout: None` e `read_timeout: None` de fábrica), e uma troca de Wi-Fi ou o notebook dormindo deixaria o download em "baixando" a 0 B/s.
+- Tentativas: espera de 0,5 s a 30 s, dobrando. **Progresso** é a posição gravada passar da maior já alcançada: pelo trecho, no modo trechos; pelo download inteiro, no fluxo único. 8 falhas seguidas sem progresso levam a "erro", com o diário mantido. No fluxo único, em que cada falha volta ao zero, há ainda um teto de 5 reinícios por execução, com ou sem progresso; passou disso, "erro" com o motivo ("o servidor interrompe o envio e não aceita retomada" ou "o servidor entregou menos do que anunciou"). "Tentar de novo" pelo usuário zera as contagens. `Retry-After` é respeitado até 60 s. 429 ou 503 em conexão extra reduz as conexões daquele download.
+- Tempos limite, esperas e tetos ficam numa struct `Tempos`, com os valores acima por padrão, passada a `Servico::abrir`. Os testes passam valores curtos; o produto não expõe ajuste.
 
 ### Pasta de dados
 
@@ -82,17 +114,19 @@ Diário mais velho que o disco é seguro: ele afirma menos, e os bytes repetidos
 | Arquivo | Conteúdo |
 |---|---|
 | `estado.json` | downloads, filas, categorias, ajustes, versão do formato. Gravado com `tmp`, `fsync`, `rename`; o anterior fica em `estado.json.bak` |
-| `diarios/<id>.json` | validador, total e trechos `(início, posição, fim)` de um download em andamento |
+| `diarios/<id>.json` | de um download em andamento: URL final, modo, validador, total, trechos `(início, posição, fim)`, fase (`baixando` ou `finalizando`) e, na segunda, o nome final |
 | `api.token` | token da API, permissão 0600 |
 | `trava` | trava de instância |
 
 ## API local e extensão
 
 - `hyper` 1.13 direto, escutando só em `127.0.0.1`, porta padrão 4260.
-- `GET /v1/ping`, `GET /v1/downloads`, `POST /v1/downloads {url, pasta?, fila?, tamanho?}`.
+- `GET /v1/ping`, `GET /v1/downloads`, `POST /v1/downloads {url, pasta?, fila?, tamanho?, assumir?}`.
+- Sem `assumir` (menu de contexto, CLI): 201 quer dizer "entrou na fila". Não há download do navegador para cancelar.
+- Com `assumir: true`, o 201 é uma promessa de que o Puxa consegue o arquivo, porque o navegador vai ser cancelado em seguida. A API exige `tamanho` maior que zero e faz a sonda antes de responder, com prazo de 10 s. Só responde 201 se o servidor entregou 200 ou 206, com total igual ao `tamanho`, sem cair na regra da página HTML. Em qualquer outro caso (403 por falta da sessão, tamanho diferente ou não informado, página de login, prazo estourado) responde 422 com o motivo e não cria download. O download aceito entra pelo fluxo normal, que refaz a sonda com o `tamanho_esperado`.
 - Toda rota exige `Authorization: Bearer <token>` (comparação em tempo constante), `Host` igual a `127.0.0.1:<porta>` ou `localhost:<porta>`, e `Origin` ausente ou de extensão (`chrome-extension://`). Corpo até 64 KiB. Sem cabeçalho CORS.
-- A CLI usa a mesma API quando outra instância segura a trava (`adicionar` e `lista`).
-- Extensão: `manifest.json` (permissões `downloads`, `contextMenus`, `storage`; host `http://127.0.0.1/*`), `fundo.js` (service worker), `opcoes.html` e `opcoes.js` (porta, token, "assumir downloads", botão de teste). Sem script de conteúdo e sem código remoto. Só cancela o download do navegador depois do 2xx da API.
+- A CLI usa a mesma API quando outra instância segura a trava (`adicionar` e `lista`; ver "Linha de comando").
+- Extensão: `manifest.json` (permissões `downloads`, `contextMenus`, `storage`; host `http://127.0.0.1/*`), `fundo.js` (service worker), `opcoes.html` e `opcoes.js` (porta, token, "assumir downloads", botão de teste). Sem script de conteúdo e sem código remoto. "Assumir downloads" vem desligado. Ligado, a extensão ouve `chrome.downloads.onCreated` e só pede para assumir quando o endereço é `http` ou `https` e o navegador já sabe o tamanho (`totalBytes` maior que zero); cancela o download do navegador só depois do 201. Resposta diferente, erro de rede ou Puxa fechado: não faz nada, e o navegador segue baixando.
 
 ## Linha de comando
 
@@ -104,7 +138,16 @@ puxa remover <ID> [--apagar-parcial]
 puxa servir [--porta 4260] [--ate-concluir]
 ```
 
-`baixar` roda em primeiro plano e termina quando acaba. `servir` é o serviço sem janela: filas, agenda e API.
+`baixar` roda em primeiro plano e termina quando acaba; não abre API. `servir` é o serviço sem janela: filas, agenda e API.
+
+Com a trava da pasta de dados ocupada por outra instância (app, `servir` ou um `baixar` em outro terminal), ninguém espera e ninguém escreve:
+
+| Comando | Com a trava ocupada |
+|---|---|
+| `baixar`, `remover`, `servir` | Sai com código 3 e uma linha: "o Puxa já está aberto nesta pasta de dados; use `puxa adicionar <URL>` ou feche a outra instância" |
+| `adicionar`, `lista` | Usa a API da outra instância. Se a API não responde em 2 s (caso de um `puxa baixar`, que não tem API, ou de porta ocupada), sai com código 3 e a mesma linha, sem a sugestão do `adicionar` |
+
+Limite registrado no README: dois `puxa baixar` ao mesmo tempo só com pastas de dados diferentes (`PUXA_DIR`).
 
 ## Decisões
 
@@ -121,7 +164,11 @@ puxa servir [--porta 4260] [--ate-concluir]
 | Onde fica o diário | Ao lado do `.puxa` | **Na pasta de dados**, um arquivo por download: a pasta do usuário recebe um arquivo só |
 | Navegador | Native Messaging (exige gravar manifesto no perfil do navegador) | **HTTP em `127.0.0.1` com token**: nada é gravado no navegador e a CLI reaproveita |
 | Token da API | Chaveiro do sistema | **Arquivo 0600.** Ele protege contra páginas web, que não leem arquivo; contra processo local do mesmo usuário nem o chaveiro protege. Senha de site, quando existir, vai para o chaveiro |
-| CLI com o app aberto | Daemon separado | **A CLI abre o serviço no próprio processo;** se a trava está ocupada, fala com a API |
+| CLI com o app aberto | Daemon separado; `baixar` esperar a trava | **A CLI abre o serviço no próprio processo;** se a trava está ocupada, `adicionar` e `lista` falam com a API e os outros saem com erro e instrução |
+| Nome final | `rename` (sobrescreve); `renameat2` e `renamex_np` com "não substituir" (exigem `libc` e `unsafe`, um por sistema) | **`std::fs::hard_link` e depois apagar o `.puxa`**: biblioteca padrão, falha se o nome existe, igual no macOS, Linux e Windows. Teto: exFAT e FAT32 não têm link; lá fica conferir e renomear |
+| Morte no meio da finalização | Comparar o conteúdo ou o inode dos dois nomes | **Fase `finalizando` no diário e conferência pelo tamanho.** Se outro programa criar o mesmo nome com o mesmo tamanho naquela janela, o Puxa aponta para o arquivo dele e apaga o seu `.puxa`: nada do usuário é perdido |
+| Tempo limite | `read_timeout` do `reqwest`; tempo total por pedido | **`connect_timeout` de 15 s e relógio próprio de 30 s de silêncio** em volta de cada leitura, para a espera do limite de velocidade não contar |
+| Redirecionamento | Cada trecho pedir a URL original | **Trechos presos à URL final da sonda**, guardada no diário. A original só volta a ser usada se a final morrer |
 | Servidor de teste | Python; `wiremock` (não mente `Content-Length` nem corta no meio) | **`puxa-falhas`**, HTTP/1.1 escrito sobre `tokio::net`, com contadores para os testes afirmarem o que o servidor viu. TLS com `rcgen` e `tokio-rustls` só nos testes |
 | Ícones | Crate `egui-phosphor` (atrasada em relação ao egui) | **Fonte Phosphor 2.1.2 (MIT) embutida**, com os códigos usados numa lista só |
 | Seletor de pasta | Só campo de texto | **Campo de texto e botão com `rfd` 0.18**: o campo atende teclado e teste, o botão abre o diálogo do sistema |
@@ -140,15 +187,22 @@ puxa servir [--porta 4260] [--ate-concluir]
 
 | Falha | Comportamento |
 |---|---|
-| Conexão cortada, tempo esgotado, 5xx | Tenta de novo a partir da posição escrita; 8 falhas sem byte levam a "erro", retomável |
-| Arquivo mudou no servidor | Recomeço do zero, com aviso; 3 seguidos levam a "erro" |
+| Conexão cortada, 5xx | Tenta de novo a partir da posição escrita; 8 falhas seguidas sem progresso levam a "erro", retomável |
+| Conexão muda (Wi-Fi trocou, notebook dormiu) | 30 s sem byte: a conexão é abandonada e conta como falha; a nova continua da posição escrita. 15 s sem conectar: idem |
+| Fluxo único que cai | Recomeça do zero; no máximo 5 reinícios, depois "erro" com o motivo |
+| Arquivo mudou no servidor | Recomeço do zero, com aviso; no terceiro seguido passa para fluxo único |
+| Espelhos com validadores diferentes | Não acontece dentro de um download: os trechos pedem à URL final da sonda |
 | Servidor entrega menos que o anunciado | "Erro: o servidor entregou menos do que anunciou"; o nome final não aparece |
+| Servidor não informa o tamanho | Fluxo único sem porcentagem. Com chunked, corte é falha. Sem chunked, conclui com o aviso "o servidor não informou o tamanho" |
+| Página HTML no lugar do arquivo | "Erro: o servidor devolveu uma página, talvez peça login"; o nome final não aparece |
+| Nome final ocupado na hora de concluir | O link falha, o arquivo sai como `nome (1).ext`; o outro fica intacto |
+| Morte durante a finalização | A fase `finalizando` do diário fecha o download na volta, sem baixar de novo |
 | Disco cheio ou sem permissão | "Erro" com o motivo do sistema; o diário fica coerente e a retomada funciona depois |
 | Processo morto | Diário e `.puxa` coerentes pela regra I1; retoma |
 | Falta de energia | Coberta pela ordem `sync_data` antes do diário. Não testada: só SIGKILL é testado |
 | Diário ilegível ou `.puxa` apagado | Recomeça do zero |
 | `estado.json` ilegível | Carrega o `.bak`; se também falhar, guarda o arquivo como `estado.json.corrompido` e abre vazio. Nunca apaga |
-| Segunda instância | A CLI usa a API; o app mostra "o Puxa já está aberto" e sai |
+| Segunda instância | `adicionar` e `lista` usam a API; os outros comandos saem com código 3 e instrução; o app mostra "o Puxa já está aberto" e sai |
 | Porta da API ocupada | O app segue sem API e mostra o aviso em Ajustes |
 
 ## Direção visual
@@ -177,7 +231,7 @@ Composição do app: barra de ações no topo; lateral com estados, categorias e
 
 Os valores finais e o contraste são de quem implementa: um teste calcula a razão de contraste de cada par texto e fundo e falha abaixo de 4,5:1 (3:1 para o mapa e o anel de foco).
 
-- **Título:** Big Shoulders Display 700 e 800 (OFL-1.1), em caixa alta, no nome do arquivo do painel de detalhe, nos títulos de diálogo e no site.
+- **Título:** Big Shoulders Display 700 e 800 (OFL-1.1). Em caixa alta nos títulos de diálogo e no site. O nome do arquivo no painel de detalhe usa a mesma fonte na grafia real, sem transformar: `Dados-v2.csv` e `dados-V2.csv` são arquivos diferentes e precisam aparecer diferentes, iguais ao que está no disco.
 - **Texto:** IBM Plex Sans 400 e 600 (OFL-1.1). **Números, URL e tamanhos:** IBM Plex Mono 400 e 500 (OFL-1.1), para as colunas não dançarem.
 - O egui lê TTF e OTF, não WOFF2: o app embute os TTF dos repositórios dos autores, com tag, SHA-256 e licença em `assets/fontes/`. O site usa os WOFF2 de `@fontsource/big-shoulders-display` 5.3.1, `@ibm/plex-sans` 2.0.0 e `@ibm/plex-mono` 2.5.0, copiados para `site/fontes/`.
 - Tamanhos no app: 12 legenda, 13 corpo e tabela, 15 ênfase, 22 título. Espaços: 4, 8, 12, 16, 24.
@@ -186,7 +240,9 @@ Os valores finais e o contraste são de quem implementa: um teste calcula a raz�
 
 ### Telas e estados
 
-Lista (vazia com instrução de colar um endereço, com dados, com 5.000 itens, com nome longo cortado no meio e completo na dica), detalhe (conectando, baixando, pausado, erro com motivo e "Tentar de novo", concluído com "Abrir pasta", "não retoma"), Adicionar (um endereço ou lote, pasta, fila, começar agora ou deixar na fila), Filas e agenda, Categorias, Ajustes (conexões, limite, pasta padrão, tema, reduzir movimento, extensão com porta, token e botão de copiar).
+Lista (vazia com instrução de colar um endereço, com dados, com 5.000 itens, com nome longo cortado no meio e completo na dica), detalhe (conectando, baixando, tamanho desconhecido, pausado, erro com motivo e "Tentar de novo", concluído com "Abrir pasta", concluído com o aviso de tamanho não informado, "não retoma"), Adicionar (um endereço ou lote, pasta, fila, começar agora ou deixar na fila), Filas e agenda, Categorias, Ajustes (conexões, limite, pasta padrão, tema, reduzir movimento, extensão com porta, token e botão de copiar).
+
+Tamanho desconhecido: o mapa vira um trecho só, com uma faixa laranja que anda enquanto chegam bytes (parada com "Reduzir movimento"); a coluna de progresso mostra os bytes baixados no lugar da porcentagem, e o tempo restante mostra um traço. Nada de barra em 0% nem em 100% inventado.
 
 Teclado: Cmd/Ctrl+N adiciona, Espaço pausa e retoma, Delete remove, setas andam na lista, Cmd/Ctrl+vírgula abre Ajustes, Tab percorre tudo.
 
@@ -195,7 +251,9 @@ Teclado: Cmd/Ctrl+N adiciona, Espaço pausa e retoma, Delete remove, setas andam
 - `egui_kittest`: roda a interface real sem janela, acha controles pelo nome acessível, reprova controle sem nome, compara imagem e grava MP4 (feature `video`, com o `ffmpeg` já instalado).
 - Comparação de imagem só no macOS, onde as referências são geradas. Em Linux e Windows os mesmos testes rodam sem comparar imagem.
 - `puxa-app --print arquivo.png` usa `ViewportCommand::Screenshot` para a janela real fotografar a si mesma e sair. A gravação de tela está negada neste Mac (conferido por outro time em 22/12/2026); este caminho não precisa dela e não captura a tela do dono.
+- Lista longa: a suíte comum confere, pela contagem de linhas desenhadas, que 5.000 itens desenham só as visíveis. O tempo de quadro é medido em teste próprio, compilado com `--release`: mediana de pelo menos 100 passos completos do egui no `egui_kittest` (lógica, layout e tesselação, sem a placa de vídeo), gravada em `docs/evidencias/quadro.json`. Em perfil de depuração e com a máquina dividida, o número não diz nada sobre o app.
 - Site: `qa/capturar.mjs` com `playwright-core` 1.66.1 e `channel: "chrome"`, sem janela e sem baixar navegador, em 375, 768 e 1440 px.
+- Extensão em navegador de verdade: `extensao/testes/navegador.mjs` abre o Chrome instalado com `--headless=new --remote-debugging-pipe --enable-unsafe-extension-debugging` e `--user-data-dir` temporário, e carrega `extensao/` com o comando CDP `Extensions.loadUnpacked`. Não abre janela, não baixa navegador e não toca no perfil do dono. Dois cuidados que a prova de 23/12 mostrou: apontar os downloads para o temporário com `Browser.setDownloadBehavior`, senão o padrão é a pasta de downloads do usuário; e, depois de matar o PID principal, esperar os processos auxiliares saírem e conferir que não sobrou nenhum com aquele `--user-data-dir`.
 - Leitor de tela de verdade (VoiceOver, NVDA) depende do dono: ligar o VoiceOver muda ajuste do macOS.
 
 ## Protótipos executados em 23/12/2026
@@ -209,9 +267,12 @@ Descartáveis, em pasta temporária, fora do repositório.
 | Tela com `egui` 0.38.1 e `egui_kittest` | `cargo test --test tela` | Fonte de título carregada de arquivo, mapa de trechos desenhado à mão com papel `ProgressIndicator` e nome "4 trechos, 59% baixado", clique em "Pausar" achado pelo nome, PNG gerado sem abrir janela |
 | Windows | `cargo check --tests --target x86_64-pc-windows-msvc` com `eframe`, `rfd` e `egui_kittest` | Passou. O mesmo comando no protótipo do motor falhou só no código que usava `std::os::unix`: a checagem pega esse tipo de erro |
 | TLS | `cargo run` com `reqwest` e feature `rustls` | Compilou neste Mac (aws-lc-rs 1.20.0) e falhou limpo ao conectar numa porta fechada |
+| Extensão no Chrome instalado (159.0.8154.113), na revisão do plano | Script descartável: Chrome sem janela com `--remote-debugging-pipe`, perfil temporário, `Extensions.loadUnpacked` de uma extensão Manifest V3 mínima com `chrome.downloads.onCreated`, e um servidor em `127.0.0.1:4261` entregando 8 MiB devagar | A extensão carregou e recebeu o id; o `onCreated` trouxe `totalBytes` 8388608 e a URL; `chrome.downloads.cancel` funcionou, o navegador fechou a conexão e o evento do CDP foi `canceled`; a pasta de downloads temporária ficou vazia e nada caiu na pasta do usuário. Os auxiliares do Chrome ainda apareciam logo depois de matar o PID principal e saíram sozinhos em seguida. Não provado aqui: a extensão do Puxa em si e o caso da API fora do ar |
+| Tempos do `reqwest` 0.13.5, na revisão do plano | Leitura de `src/async_impl/client.rs` e `src/async_impl/body.rs` no código da crate | `connect_timeout: None` e `read_timeout: None` de fábrica. O `read_timeout` rearma o relógio ao fim de cada leitura e ele segue correndo até a próxima: pausa de quem consome conta como silêncio |
 
 O que os protótipos ensinaram:
 
 - O primeiro teste de troca de ETag passou sem testar nada: todas as conexões abriram antes da troca. O teste precisa combinar troca com corte e afirmar, pelo contador do servidor, que houve pedido depois da troca.
 - O `egui` sem a feature `default_fonts` não tem fonte nenhuma: o app precisa registrar a fonte de texto antes do primeiro quadro.
 - Sem referência, o teste de imagem falha na primeira execução: gerar com `UPDATE_SNAPSHOTS=true`.
+- O protótipo do motor só usou arquivo de 8 MiB com tamanho conhecido, e por isso o primeiro plano não tinha resposta sem tamanho, arquivo menor que 1 MiB nem conexão muda. Teste de integridade precisa das bordas: 0 byte, 1 byte, menos de um trecho, sem tamanho.

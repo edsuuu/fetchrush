@@ -13,7 +13,7 @@ Quem baixa arquivos grandes da web (imagens de sistema, instaladores, vídeos de
 
 ## Critérios de aceite
 
-Todos conferidos em `127.0.0.1`, com arquivos gerados na hora e o servidor de falhas do projeto (`puxa-falhas`). "SHA igual" é o SHA-256 do arquivo final comparado com o da origem.
+Todos conferidos em `127.0.0.1`, com arquivos gerados na hora e o servidor de falhas do projeto (`puxa-falhas`). "SHA igual" é o SHA-256 do arquivo final comparado com o da origem. Os números não mudam depois de publicados: os critérios 34 a 40 entraram na revisão do plano e ficam na seção do assunto deles.
 
 ### Integridade
 
@@ -27,9 +27,18 @@ Todos conferidos em `127.0.0.1`, com arquivos gerados na hora e o servidor de fa
    b. responde `Content-Range` com início ou total diferente do pedido: nenhum byte é escrito fora do lugar; termina em erro ou recomeça, nunca conclui com conteúdo errado;
    c. entrega mais bytes do que o trecho pedido: o excedente é descartado, SHA igual.
 7. Processo morto com SIGKILL 20 vezes em momentos sorteados (semente fixa) durante um download de 64 MiB: cada volta retoma, pelo menos uma retoma com progresso maior que zero, e o final tem SHA igual. No Windows, o mesmo teste mata com `TerminateProcess` (roda no CI).
-8. Sem validador forte (sem `ETag` e sem `Last-Modified`, ou só ETag fraco): baixa em uma conexão; ao retomar, recomeça do zero; SHA igual.
+8. Sem validador forte (sem `ETag` e sem `Last-Modified`, só ETag fraco, ou só `Last-Modified` sem um `Date` pelo menos 1 segundo depois dele): baixa em uma conexão; ao retomar, recomeça do zero; SHA igual.
 9. Enquanto o download não terminou, só existe `nome.ext.puxa`. O nome final aparece apenas com o arquivo completo.
-10. Já existe um arquivo com o mesmo nome na pasta: o novo vira `nome (1).ext`. Nada é sobrescrito.
+10. Já existe um arquivo com o mesmo nome na pasta: o novo vira `nome (1).ext`. Nada é sobrescrito, nem quando o outro arquivo aparece no último instante: o teste cria `nome.ext` depois que o download começou, e os dois arquivos existem no fim, cada um com o seu conteúdo.
+34. Tamanhos de borda e resposta sem tamanho:
+    a. arquivos de 0 byte, 1 byte, 300 KiB e 1 MiB + 1 byte: concluem, SHA igual;
+    b. resposta `chunked` sem tamanho, inteira: conclui em fluxo único, SHA igual, e a lista mostra progresso sem porcentagem;
+    c. resposta `chunked` cortada no meio: nunca conclui com o pedaço. Tenta de novo e, se o corte persiste, termina em "erro" sem arquivo com o nome final;
+    d. corpo sem tamanho que termina pelo fechamento da conexão: conclui com o aviso "o servidor não informou o tamanho".
+35. Redirecionador que manda cada pedido para um de dois caminhos com o mesmo conteúdo e ETags diferentes: conclui, SHA igual, zero recomeços. Depois de uma morte, a retomada pede direto ao caminho guardado e continua de onde parou.
+36. Servidor que ignora `Range` e corta sempre aos 300 KiB, ou que ignora `Range` e anuncia 1.000 bytes a mais: termina em "erro" com o motivo dentro do tempo limite do teste, com no máximo 5 reinícios contados no servidor e sem arquivo com o nome final.
+37. Conexão que fica muda depois de N bytes, sem fechar: é abandonada quando passa o tempo sem receber byte, o download conclui e o SHA é igual. Com limite de velocidade baixo, a espera pela vez de receber não conta como silêncio.
+38. Processo morto durante a finalização (antes de o nome final aparecer, com os dois nomes na pasta e depois de o `.puxa` sumir): ao voltar, o download está "concluído", existe um arquivo só, com SHA igual, e o servidor não recebeu pedido de corpo.
 
 ### Velocidade e controle
 
@@ -50,23 +59,27 @@ Todos conferidos em `127.0.0.1`, com arquivos gerados na hora e o servidor de fa
 
 20. A lista mostra nome, tamanho, progresso com os trechos, estado (na fila, conectando, baixando, pausado, concluído, erro), velocidade, tempo restante e fila. Ordena por qualquer coluna.
 21. Adicionar, pausar, retomar, pausar tudo, remover (com opção de apagar o parcial), abrir pasta, iniciar e parar fila: tudo funciona só com teclado, com foco visível. Nenhum controle fica sem nome para leitor de tela (teste falha se houver).
-22. Telas completas: vazio, conectando, erro com motivo e ação, concluído, nome de 200 caracteres sem estourar a coluna, 5.000 itens com rolagem fluida (quadro abaixo de 16 ms no teste), tema escuro e claro, em 760, 1100 e 1440 px de largura. Contraste AA conferido por teste dos tokens.
+22. Telas completas: vazio, conectando, tamanho desconhecido, erro com motivo e ação, concluído, nome de 200 caracteres sem estourar a coluna, 5.000 itens, tema escuro e claro, em 760, 1100 e 1440 px de largura. Com 5.000 itens, a suíte comum confere que só as linhas visíveis são desenhadas; a fluidez é medida à parte, em `--release`: mediana de pelo menos 100 quadros abaixo de 16 ms, com o número gravado em `docs/evidencias/quadro.json`. Contraste AA conferido por teste dos tokens.
 23. O painel de detalhe mostra cada trecho enchendo, a conexão de cada um, se o servidor retoma, a URL e a pasta.
 
 ### Linha de comando
 
 24. `puxa baixar`, `adicionar`, `lista --json`, `remover` e `servir` usam o mesmo motor e a mesma pasta de dados do aplicativo. Erro sai com código diferente de zero e mensagem em uma linha. Ctrl-C pausa limpo; rodar de novo retoma.
+39. Com outra instância segurando a pasta de dados: `baixar`, `remover` e `servir` saem com código diferente de zero e uma linha que diz quem está aberto e o que fazer; `adicionar` e `lista` usam a API da outra instância e, se ela não responde (caso de um `puxa baixar` em outro terminal, que não tem API), saem do mesmo jeito. Nenhum deles espera para sempre nem escreve na pasta de dados.
 
 ### Navegador
 
 25. API local: sem token ou com token errado responde 401; `Origin` de site responde 403; `Host` diferente de `127.0.0.1:porta` responde 403; corpo acima de 64 KiB responde 413; URL que não é `http` ou `https` responde 400. Escuta só em `127.0.0.1`.
-26. A extensão (pasta `extensao/`, carregada à mão em navegador Chromium) envia o link pelo menu de contexto "Baixar com Puxa". Com "assumir downloads" ligado, cancela o download do navegador só depois que o Puxa aceitou; se o Puxa não responde, o navegador segue baixando. Provado com teste em Node contra a API real. O carregamento em navegador de verdade depende do dono (ver `docs/plano.md`, bloqueios).
+26. A extensão (pasta `extensao/`, carregada à mão em navegador Chromium) envia o link pelo menu de contexto "Baixar com Puxa". "Assumir downloads" vem desligado. Ligado, o navegador só é cancelado depois que o Puxa pediu o arquivo ao servidor e recebeu o mesmo tamanho que o navegador viu. Em qualquer outro caso o navegador segue baixando: Puxa fora do ar, servidor que recusa o Puxa (403 por falta da sessão), tamanho diferente, tamanho que o navegador não sabe, página HTML no lugar do arquivo e endereço `blob:` ou `data:`. Provado de dois jeitos: teste em Node com um `chrome` simulado contra a API real, e teste que carrega `extensao/` no Chrome instalado, sem janela e em perfil temporário, e confere três coisas: o Puxa recebeu, o navegador cancelou e, com a API fora do ar, o navegador concluiu. O uso no navegador do dono depende dele.
 
 ### Rede e segurança
 
 27. HTTPS com servidor local e autoridade de teste passada por `--ca`: SHA igual. Certificado desconhecido é recusado. Não existe opção para ignorar certificado.
 28. Recusados com mensagem clara: esquema fora de `http` e `https`, usuário e senha dentro da URL, redirecionamento de `https` para `http`, mais de 10 redirecionamentos.
-29. Quando a extensão informa o tamanho que o navegador viu e o servidor responde outro (caso típico: página de login no lugar do arquivo), o download termina em erro e nada é salvo com o nome final.
+29. Página no lugar do arquivo:
+    a. quando a extensão informa o tamanho que o navegador viu e o servidor responde outro, o download termina em erro e nada é salvo com o nome final;
+    b. em qualquer entrada (janela, linha de comando, menu de contexto), se o servidor responde `text/html` ou `application/xhtml+xml` e o nome do arquivo não termina em `.html`, `.htm` ou `.xhtml`, o download termina em "erro: o servidor devolveu uma página, talvez peça login" e nada é salvo com o nome final.
+40. Servidor que manda `Content-Encoding: gzip` mesmo recebendo `Accept-Encoding: identity`: se o nome termina em `.gz` ou `.tgz`, os bytes são gravados como vieram e o SHA é igual ao do arquivo no servidor; se o nome é `.iso`, termina em erro com o motivo.
 
 ### Projeto
 
@@ -90,4 +103,8 @@ Todos conferidos em `127.0.0.1`, com arquivos gerados na hora e o servidor de fa
 
 - Servidor sem `Range` ou sem validador forte não permite retomada nem trechos. O Puxa avisa e baixa em fluxo único.
 - Servidor que anuncia um tamanho menor que o real em resposta 200 não é detectável pelo HTTP: o arquivo sai do tamanho anunciado.
+- Servidor que não informa o tamanho e encerra o corpo fechando a conexão: um corte no meio é igual ao fim. O Puxa conclui e avisa que o tamanho não foi informado.
+- Servidor que ignora `Range` e corta a conexão toda vez não tem saída: depois de 5 reinícios o Puxa para com erro.
+- Com "assumir downloads" ligado, se o servidor aceita o primeiro pedido do Puxa e recusa os seguintes, o navegador já foi cancelado: a pessoa repete o download pelo navegador.
+- Em disco que não aceita link (exFAT, FAT32), a troca do `.puxa` pelo nome final tem uma janela de milésimos em que outro programa pode criar o mesmo nome e ser sobrescrito.
 - Download que exige sessão do navegador falha na v1 (sem cookies).

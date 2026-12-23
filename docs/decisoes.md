@@ -16,3 +16,40 @@ Tomadas sem aprovação humana, em 23/12/2026, no planejamento. As decisões té
 | Porta padrão da API: 4260 | Fica dentro da faixa reservada a este projeto na máquina compartilhada; é ajustável |
 | O vídeo da v1 é a interface real renderizada fora da tela | A gravação de tela está negada neste Mac. A legenda do vídeo diz isso |
 | Protótipos do planejamento não entram no repositório | Os resultados estão em `docs/arquitetura.md`; o código era descartável |
+
+## Revisão do plano (23/12/2026)
+
+O primeiro plano foi reprovado com 16 pontos: 5 que bloqueavam e 11 menores. Cada um foi conferido contra os documentos e, onde dava, contra o código das dependências e o Chrome instalado. **Os 16 procedem e nenhum foi rejeitado.** As correções estão em `docs/objetivo.md` (critérios 8, 10, 22, 26 e 29 reescritos; 34 a 40 novos), `docs/arquitetura.md` e `docs/plano.md`. O plano continua com nove tarefas; a T1 subiu para effort xhigh porque recebeu o que impede arquivo errado e download sem fim.
+
+| Ponto | O que mudou |
+|---|---|
+| Resposta sem tamanho, arquivo pequeno e de 0 byte | Fluxo único sem tamanho, `clamp(N / 1 MiB, 1, conexões)`, 416 repetido sem `Range`. Critério 34 |
+| Trechos em espelhos diferentes | Trechos presos à URL final da sonda, guardada no diário. Critério 35 |
+| Fluxo único que nunca para | Progresso pela maior posição alcançada e teto de 5 reinícios. Critério 36 |
+| Conexão muda | 15 s para conectar e 30 s de silêncio. Critério 37 |
+| "Assumir downloads" deixava a pessoa sem arquivo | Sonda antes do 201, desligado de fábrica, erro para página HTML. Critérios 26 e 29 |
+| Extensão em Chrome de verdade | Teste na T6 com o Chrome instalado, sem janela, em perfil temporário. Saiu dos bloqueios. Refeito na revisão, indo além do que o revisor testou: a extensão de prova carregou, viu o download com o tamanho e cancelou (resultado em `docs/arquitetura.md`, protótipos) |
+| Feature `tls` fora do `puxa-falhas` | Declarada também lá; check de Windows com `--workspace` desde a T2 |
+| `rename` sobrescreve | `hard_link` e apagar o `.puxa`. Critério 10 |
+| Morte entre o nome final e o estado | Fase `finalizando` no diário. Critério 38 |
+| `Last-Modified` como validador forte | Só com `Date` pelo menos 1 s depois. Critério 8 |
+| CLI com a trava ocupada | Código 3 e uma linha de instrução. Critério 39 |
+| Porta 4260 em dois usos | API em 4260, demonstração em 4269, testes de 4261 a 4268 |
+| `Cargo.lock` mexido por tarefas paralelas | A T1 declara nos membros tudo o que será usado; prova com `--all-targets --locked` |
+| `Content-Encoding` em arquivo já comprimido | Aceito quando o nome tem a extensão da compressão. Critério 40 |
+| Nome do arquivo em caixa alta | Grafia real no painel de detalhe |
+| Quadro de 16 ms medido em depuração | Medido em `--release`, mediana de 100 quadros, número gravado. Critério 22 |
+
+Onde a correção adotada difere da sugerida, e por quê:
+
+| Assunto | Sugerido | Adotado e motivo |
+|---|---|---|
+| Tempo sem receber byte | Fixar o valor; cuidar da espera por ficha | Relógio próprio (`tokio::time::timeout` em cada leitura) em vez do `read_timeout` do `reqwest`. Conferido no código da 0.13.5: o relógio dele é rearmado ao fim de cada leitura e continua correndo até a próxima, então a espera por ficha contaria como silêncio |
+| Página HTML | Erro se a extensão do nome não for de página | Nome sem extensão também dá erro. Quem pede `https://site/baixar?id=5` e recebe HTML recebeu uma página de login ou de erro; baixar site está fora da v1 |
+| `Content-Encoding` | `gzip` com `.gz` e `.tgz`, `br`, `zstd` | Mais `x-gzip`, que é o que o `AddEncoding x-gzip .gz .tgz` do Apache manda |
+| Morte na finalização | Incluir uma morte nesse ponto | O teste monta no disco os três estados que uma morte deixa. Acertar um SIGKILL numa janela de microssegundos seria sorte, e o teste passaria sem testar |
+| De quem é o nome final depois da morte | Não dito | Conferência pelo tamanho, sem comparar inode (não há jeito portátil na biblioteca padrão). Teto: se outro programa criar o mesmo nome com o mesmo tamanho na janela, o Puxa aponta para o arquivo dele. Nada é sobrescrito nem perdido |
+| Sonda do "assumir" | 2xx só com o tamanho visto pelo navegador | Igual, com 422 nos outros casos e prazo de 10 s. O download aceito refaz a sonda pelo fluxo normal; se o servidor aceitar a primeira e recusar a segunda, o navegador já foi cancelado. Fica como limite em "O que depende de terceiros" |
+| Retomada com URL final morta | Refazer pela original | Igual. Se a original levar a um espelho com validador diferente, recomeça do zero: não há como provar que é o mesmo arquivo |
+| CLI com trava ocupada | `baixar` e `remover` com erro | `servir` também. `remover` não ganhou rota na API: a v1 remove pela janela ou com a outra instância fechada |
+| Quadro de 16 ms | Gravar o número | Grava e falha acima de 16 ms de mediana. O que se mede é o passo do egui sem placa de vídeo, e isso está escrito |
