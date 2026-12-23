@@ -65,7 +65,8 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
    - 206 com início diferente do pedido: erro, nada é escrito.
    - blocos além do fim do trecho são descartados.
    Quando uma conexão termina, `trechos::proximo` entrega um trecho parado ou a metade final do maior trecho ativo (se sobrarem 2 MiB ou mais). O dono do trecho dividido vê o fim menor e para ali. O corte conta do que a rede já entregou, não do que está no disco: o que espera na fila do escritor tem dono.
-   - 429 ou 503 com outra conexão recebendo: esta é demais. Solta o trecho, que fica para as outras, e não volta. O mesmo vale para a conexão que esgota as tentativas. Sem nenhuma recebendo, o servidor está fora do ar, e todas tentam de novo.
+   - 429 ou 503 com outra conexão recebendo: esta é demais. Solta o trecho, que fica para as outras, e não volta. O mesmo vale para a conexão que esgota as tentativas. Sem nenhuma recebendo, o servidor pode estar fora do ar, e todas esperam para tentar de novo.
+   - trecho de quem está esperando: quando não há trecho parado nem o que dividir, a conexão livre o assume, em vez de sair. O antigo passa a acabar onde parou e o resto vira um trecho novo. O dono confere a cada 250 ms e sai ao descobrir. Assim o download não fica parado durante um `Retry-After`.
 5. **Fluxo único.** Uma conexão, sem `Range`, escrevendo em ordem a partir do zero. Não há posição para retomar: toda falha trunca o `.puxa` e recomeça. O fim do arquivo depende do que o servidor informou:
    - com `Content-Length: N`: acabou quando chegaram `N` bytes. Menos que isso é erro da conexão (o `reqwest` devolve erro) e conta como falha;
    - sem tamanho e com `Transfer-Encoding: chunked`: acabou quando chega o bloco final do chunked. Conexão fechada antes dele é falha, nunca fim;

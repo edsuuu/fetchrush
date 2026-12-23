@@ -195,6 +195,26 @@ async fn criterio_14_servidor_que_recusa_conexao_extra_segue_com_as_que_funciona
 }
 
 #[tokio::test]
+async fn criterio_14_recusa_que_chega_antes_do_primeiro_206_nao_para_o_download() {
+    let cena = Cena::nova();
+    let (origem, rota) = publicar("/c14-recusa-antes/arquivo.bin", 16 * MIB, |modo| {
+        (modo.teto, modo.espere, modo.taxa) = (Some((3, 429)), Some(20), Some(4 * MIB as u64));
+        modo.atraso = Duration::from_millis(50);
+    });
+    let comeco = Instant::now();
+
+    let concluido = cena.baixar("/c14-recusa-antes/arquivo.bin").await.unwrap();
+
+    let tempo = comeco.elapsed();
+    println!("critério 14, recusa antes do 206: {tempo:?}");
+    sha_igual(&concluido.caminho, &origem);
+    assert!(tempo < Duration::from_secs(10), "esperou o Retry-After: {tempo:?}");
+    assert_eq!(rota.pico(), 3);
+    let recusas = rota.respostas(429);
+    assert!((5..10).contains(&recusas), "{recusas} recusas: as 5 extras pediram antes da hora");
+}
+
+#[tokio::test]
 async fn servidor_que_recusa_todas_por_um_instante_nao_deixa_o_download_com_uma_conexao() {
     let cena = Cena::nova();
     let (origem, rota) = publicar("/instante/arquivo.bin", 16 * MIB, |modo| modo.taxa = Some(4 * MIB as u64));

@@ -1,14 +1,16 @@
 use std::ops::RangeInclusive;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use reqwest::{Response, StatusCode, Url};
 use tokio::sync::mpsc::Sender;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::dominio::estado::{Erro, Tentativas};
-use crate::dominio::trechos::Mapa;
+use crate::dominio::trechos::{Dono, Mapa};
 use crate::dominio::validador::{Validador, Veredito};
 use crate::escritor::Bloco;
+use crate::limite::CONFERIR;
 use crate::sonda::{Falha, Rede, cabecalhos, intervalo};
 use crate::travar;
 
@@ -40,7 +42,7 @@ pub(crate) async fn trabalhar(
 }
 
 /// Repete o pedido do trecho a partir do que já veio, enquanto a falha for passageira. Devolve
-/// `false` se o servidor não quer esta conexão e o trecho ficou para as outras.
+/// `false` se esta conexão deve sair, porque o trecho ficou para as outras.
 async fn insistir(
     rede: &Rede,
     alvo: &Alvo,
@@ -54,9 +56,9 @@ async fn insistir(
     while let Some((posicao, fim)) = falta() {
         let resultado = match pedir(rede, alvo, posicao, fim).await {
             Ok(resposta) => {
-                travar(mapa).recebendo(indice, true);
+                travar(mapa).marcar(indice, Dono::Recebendo);
                 let resultado = receber(rede, resposta, mapa, indice, blocos).await;
-                travar(mapa).recebendo(indice, false);
+                travar(mapa).marcar(indice, Dono::Pedindo);
                 resultado
             }
             Err(falha) => Err(falha),
@@ -79,9 +81,29 @@ async fn insistir(
                 erro => erro,
             }));
         };
-        sleep(pedida.unwrap_or(espera)).await;
+        if !esperar(mapa, indice, pedida.unwrap_or(espera)).await {
+            return Ok(false);
+        }
     }
     Ok(true)
+}
+
+/// Espera para tentar de novo. Enquanto isso uma conexão livre pode assumir o trecho: aí devolve
+/// `false` sem esperar o resto.
+async fn esperar(mapa: &Mutex<Mapa>, indice: usize, espera: Duration) -> bool {
+    let fim = Instant::now() + espera;
+    travar(mapa).marcar(indice, Dono::Esperando);
+    loop {
+        sleep(fim.duration_since(Instant::now()).min(CONFERIR)).await;
+        let mut mapa = travar(mapa);
+        if mapa.falta(indice).is_none() {
+            return false;
+        }
+        if Instant::now() >= fim {
+            mapa.marcar(indice, Dono::Pedindo);
+            return true;
+        }
+    }
 }
 
 /// Pede `[posicao, fim)` e só devolve a resposta se ela for mesmo esse pedaço deste arquivo.
@@ -143,8 +165,6 @@ pub(crate) async fn receber(
 
 #[cfg(test)]
 mod testes {
-    use std::time::Duration;
-
     use puxa_falhas::{Modo, Servidor, gerar};
     use reqwest::header::HeaderMap;
 

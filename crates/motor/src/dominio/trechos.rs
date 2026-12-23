@@ -23,10 +23,12 @@ struct Trecho {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Dono {
+pub enum Dono {
     Ninguem,
-    /// Uma conexão cuida dele, mas está pedindo ou esperando para tentar de novo.
+    /// Uma conexão cuida dele e está pedindo ao servidor.
     Pedindo,
+    /// A conexão dele falhou e espera para tentar de novo.
+    Esperando,
     /// O servidor aceitou o pedido e o corpo está chegando.
     Recebendo,
 }
@@ -91,33 +93,43 @@ impl Mapa {
         Some(Self { trechos, total: Some(total) })
     }
 
-    /// Entrega a uma conexão livre um trecho parado que ainda não acabou ou, sem nenhum, a metade
-    /// final do que mais falta.
+    /// Entrega a uma conexão livre um trecho parado que ainda não acabou; sem nenhum, a metade final
+    /// do que mais falta; sem o que dividir, o de quem só está esperando para tentar de novo.
     pub fn proximo(&mut self) -> Option<usize> {
         let parado =
             self.trechos.iter().position(|trecho| trecho.dono == Dono::Ninguem && trecho.recebido < trecho.fim);
-        let indice = parado.or_else(|| self.dividir())?;
+        let indice = parado.or_else(|| self.dividir()).or_else(|| self.assumir())?;
         self.trechos[indice].dono = Dono::Pedindo;
         Some(indice)
     }
 
     /// Corta a partir do que a rede já entregou, e não do disco: o que está na fila tem dono.
     fn dividir(&mut self) -> Option<usize> {
-        let maior = self.trechos.iter_mut().max_by_key(|trecho| trecho.fim - trecho.recebido)?;
-        let falta = maior.fim - maior.recebido;
-        if falta < 2 * TRECHO_MINIMO {
-            return None;
-        }
-        let (inicio, fim) = (maior.fim - falta / 2, maior.fim);
-        maior.fim = inicio;
-        self.trechos.push(Trecho { inicio, posicao: inicio, recebido: inicio, fim, dono: Dono::Ninguem });
-        Some(self.trechos.len() - 1)
+        let falta = |trecho: &Trecho| trecho.fim - trecho.recebido;
+        let maior = (0..self.trechos.len()).max_by_key(|&indice| falta(&self.trechos[indice]))?;
+        let falta = falta(&self.trechos[maior]);
+        (falta >= 2 * TRECHO_MINIMO).then(|| self.cortar(maior, self.trechos[maior].fim - falta / 2))
     }
 
-    /// Diz se a conexão do trecho está recebendo. Quem disse que sim ainda vai chamar `proximo`: é com
-    /// isso que `desistir` conta.
-    pub fn recebendo(&mut self, indice: usize, recebendo: bool) {
-        self.trechos[indice].dono = if recebendo { Dono::Recebendo } else { Dono::Pedindo };
+    /// Quem espera pode ter um minuto pela frente. Quem assume ia sair, então o download não perde
+    /// conexão. O trecho antigo acaba onde parou, e é assim que o dono descobre.
+    fn assumir(&mut self) -> Option<usize> {
+        let esperando =
+            self.trechos.iter().position(|trecho| trecho.dono == Dono::Esperando && trecho.recebido < trecho.fim)?;
+        Some(self.cortar(esperando, self.trechos[esperando].recebido))
+    }
+
+    /// O trecho passa a acabar em `inicio`, e o resto vira um trecho novo.
+    fn cortar(&mut self, indice: usize, inicio: u64) -> usize {
+        let fim = std::mem::replace(&mut self.trechos[indice].fim, inicio);
+        self.trechos.push(Trecho { inicio, posicao: inicio, recebido: inicio, fim, dono: Dono::Ninguem });
+        self.trechos.len() - 1
+    }
+
+    /// Diz o que a conexão do trecho está fazendo. Quem está recebendo ainda vai chamar `proximo`: é
+    /// com isso que `desistir` conta.
+    pub fn marcar(&mut self, indice: usize, dono: Dono) {
+        self.trechos[indice].dono = dono;
     }
 
     /// Solta o trecho de uma conexão que o servidor não quer, se há outra recebendo: ela passa por
@@ -176,9 +188,11 @@ impl Mapa {
         self.trechos.iter().map(|trecho| trecho.posicao - trecho.inicio).sum()
     }
 
-    /// Na ordem em que os trechos nasceram: a metade de um trecho dividido vai para o fim da lista.
+    /// Na ordem em que os trechos nasceram: o que sai de um corte vai para o fim da lista. Trecho
+    /// assumido antes do primeiro byte ficou vazio e não aparece.
     pub fn faixas(&self) -> Vec<Faixa> {
-        self.trechos.iter().map(|&Trecho { inicio, posicao, fim, .. }| Faixa { inicio, posicao, fim }).collect()
+        let com_algo = self.trechos.iter().filter(|trecho| trecho.inicio < trecho.fim);
+        com_algo.map(|&Trecho { inicio, posicao, fim, .. }| Faixa { inicio, posicao, fim }).collect()
     }
 }
 
@@ -311,16 +325,33 @@ mod testes {
         let (uma, outra) = (mapa.proximo().unwrap(), mapa.proximo().unwrap());
         assert!(!mapa.desistir(uma), "a outra também está só pedindo");
 
-        mapa.recebendo(outra, true);
+        mapa.marcar(outra, Dono::Recebendo);
 
         assert!(mapa.desistir(uma));
         mapa.receber(outra, MIB as usize);
-        mapa.recebendo(outra, false);
+        mapa.marcar(outra, Dono::Pedindo);
         assert_eq!(mapa.proximo(), Some(uma));
         assert!(!mapa.desistir(uma));
     }
 
-    /// Regra I7. Sorteia dividir, receber, escrever, desistir, terminar e morrer, e confere a cada
+    #[test]
+    fn conexao_livre_assume_o_trecho_de_quem_so_espera_e_o_dono_descobre() {
+        let mut mapa = Mapa::em_trechos(2 * MIB, 2).unwrap();
+        let (parou_no_meio, nem_comecou) = (mapa.proximo().unwrap(), mapa.proximo().unwrap());
+        mapa.receber(parou_no_meio, 100);
+        assert_eq!(mapa.proximo(), None, "quem está pedindo fica com o trecho");
+        mapa.marcar(parou_no_meio, Dono::Esperando);
+        mapa.marcar(nem_comecou, Dono::Esperando);
+
+        let assumidos = [(); 2].map(|()| mapa.proximo().unwrap());
+
+        assert_eq!(assumidos.map(|indice| mapa.falta(indice)), [Some((100, MIB)), Some((MIB, 2 * MIB))]);
+        assert_eq!([parou_no_meio, nem_comecou].map(|indice| mapa.falta(indice)), [None, None]);
+        assert_eq!(mapa.proximo(), None, "cada trecho é assumido uma vez");
+        assert_eq!(cortes(&mapa), [(0, 100), (100, MIB), (MIB, 2 * MIB)]);
+    }
+
+    /// Regra I7. Sorteia dividir, receber, escrever, desistir, esperar, assumir, terminar e morrer, e confere a cada
     /// passo que os trechos cobrem o arquivo e que cada byte foi escrito uma vez só.
     #[test]
     fn regra_i7_em_10_mil_sequencias_sorteadas() {
@@ -356,10 +387,12 @@ mod testes {
                             conexoes[qual] = None;
                         }
                     }
+                    (8, Some(indice)) => mapa.marcar(indice, Dono::Esperando),
                     (_, Some(indice)) if mapa.falta(indice).is_some() => {
                         let (posicao, cabem) = mapa.receber(indice, 1 + ate(total / 8 + 1) as usize);
                         fila.push((indice, posicao, cabem));
-                        mapa.recebendo(indice, mapa.falta(indice).is_some());
+                        let recebendo = mapa.falta(indice).is_some();
+                        mapa.marcar(indice, if recebendo { Dono::Recebendo } else { Dono::Pedindo });
                     }
                     (_, _) => conexoes[qual] = mapa.proximo(),
                 }
