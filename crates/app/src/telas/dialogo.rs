@@ -1,10 +1,16 @@
-//! O que os diálogos têm em comum: moldura, título e a linha de botões.
+//! O que os diálogos têm em comum: moldura, título, rótulos, recados e a linha de botões.
 
-use eframe::egui::{Align, Frame, Id, Layout, Modal, RichText, Ui, UiKind, Vec2};
+use eframe::egui::accesskit::Role;
+use eframe::egui::{Align, Frame, Id, Key, Layout, Modal, RichText, ScrollArea, Ui, UiKind, Vec2, WidgetInfo};
 
-use crate::componentes::{Peso, botao};
+use crate::componentes::{self, Peso, botao};
 use crate::icones;
 use crate::tema::{self, Tokens};
+
+/// Margens, título, respiro, recado e botões: o que sobra da janela é do corpo, que rola.
+const FORA_DO_CORPO: f32 = 216.0;
+/// Coluna da lista nos diálogos de filas e de categorias.
+const LARGURA_DA_LISTA: f32 = 208.0;
 
 /// Devolve o que o conteúdo devolveu e se a pessoa apertou Esc ou clicou fora.
 pub fn abrir<T>(
@@ -38,6 +44,99 @@ pub fn abrir<T>(
     (janela.inner, fechar)
 }
 
+/// O miolo que rola quando a janela é baixa. O que vem depois dele fica sempre à vista.
+pub fn corpo<T>(ui: &mut Ui, conteudo: impl FnOnce(&mut Ui) -> T) -> T {
+    let altura = ui.ctx().content_rect().height() - FORA_DO_CORPO;
+    // O mínimo também: sem ele o egui não passa do tamanho inicial de uma área, 400 px.
+    let rolavel = ScrollArea::vertical().id_salt("corpo").max_height(altura).min_scrolled_height(altura);
+    let saida = rolavel.auto_shrink([false, true]).show(ui, |ui| {
+        let feito = conteudo(ui);
+        mostrar_o_foco(ui);
+        feito
+    });
+    componentes::nomear_rolagem(ui, saida.id, "Rolar o formulário");
+    saida.inner
+}
+
+/// O egui não rola sozinho até quem o Tab alcançou. Só com Tab: o foco posto na abertura fica no
+/// rodapé, e rolar até ele esconderia o começo do formulário.
+fn mostrar_o_foco(ui: &Ui) {
+    let chave = Id::unique("foco-a-mostrar");
+    // O egui muda o foco no próprio quadro da tecla ou no seguinte: no seguinte já dá para ler.
+    if ui.input(|entrada| entrada.key_pressed(Key::Tab)) {
+        ui.data_mut(|dados| dados.insert_temp(chave, true));
+        ui.ctx().request_repaint();
+        return;
+    }
+    if ui.data_mut(|dados| dados.remove_temp::<bool>(chave)).is_none() {
+        return;
+    }
+    let foco = ui.memory(|memoria| memoria.focused());
+    let Some(resposta) = foco.and_then(|foco| ui.ctx().read_response(foco)) else { return };
+    if resposta.layer_id == ui.layer_id() {
+        ui.scroll_to_rect(resposta.rect, None);
+    }
+}
+
+/// Lista à esquerda e formulário do escolhido à direita. `estado` é de quem chama e vai aos dois.
+pub fn em_duas_colunas<E>(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    nome_da_lista: &str,
+    estado: &mut E,
+    lista: impl FnOnce(&mut Ui, &mut E),
+    formulario: impl FnOnce(&mut Ui, &mut E),
+) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let esquerda =
+            ui.allocate_ui_with_layout(Vec2::new(LARGURA_DA_LISTA, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(LARGURA_DA_LISTA);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.ctx().accesskit_node_builder(ui.unique_id(), |no| {
+                    no.set_role(Role::TabList);
+                    no.set_label(nome_da_lista);
+                });
+                lista(ui, estado);
+            });
+        ui.add_space(33.0);
+        let largura = ui.available_width();
+        let direita = ui.allocate_ui_with_layout(Vec2::new(largura, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(largura);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            formulario(ui, estado);
+        });
+        let x = esquerda.response.rect.right() + 16.0;
+        let ate = esquerda.response.rect.bottom().max(direita.response.rect.bottom());
+        ui.painter().vline(x, esquerda.response.rect.top()..=ate, (1.0, tokens.borda));
+    });
+}
+
+pub fn rotulo(ui: &mut Ui, tokens: &Tokens, texto: &str) {
+    ui.label(RichText::new(texto).font(tema::enfase()).color(tokens.texto));
+    ui.add_space(6.0);
+}
+
+/// Texto de apoio, com quebra de linha.
+pub fn nota(ui: &mut Ui, tokens: &Tokens, texto: &str) {
+    ui.add(eframe::egui::Label::new(RichText::new(texto).font(tema::legenda()).color(tokens.texto_2)).wrap());
+}
+
+/// O que deu certo ou errado no último pedido, anunciado para quem não está olhando.
+pub fn resultado(ui: &mut Ui, tokens: &Tokens, resultado: &Result<String, String>) {
+    let (icone, cor, texto) = match resultado {
+        Ok(texto) => (icones::CONCLUIDO, tokens.ok, texto),
+        Err(texto) => (icones::ERRO, tokens.erro, texto),
+    };
+    ui.add_space(12.0);
+    let resposta = ui.scope(|ui| componentes::recado(ui, icone, cor, texto)).response;
+    if resultado.is_ok() {
+        resposta.widget_info(|| WidgetInfo::labeled(Role::Status, true, texto));
+    } else {
+        componentes::anunciar(ui, &resposta, texto);
+    }
+}
+
 /// Devolve se a pessoa confirmou e se cancelou.
 pub fn botoes(ui: &mut Ui, tokens: &Tokens, icone: char, confirmar: &str, pronto: bool) -> (bool, bool) {
     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -49,7 +148,42 @@ pub fn botoes(ui: &mut Ui, tokens: &Tokens, icone: char, confirmar: &str, pronto
     .inner
 }
 
-/// Põe o teclado dentro do diálogo. Quem quer outro começo foca antes de `botoes`.
+/// O que um formulário que fica aberto pede.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Acao {
+    Nada,
+    Salvar,
+    Remover,
+    Fechar,
+}
+
+/// Salvar e fechar à direita; remover, quando dá, à esquerda.
+pub fn rodape(ui: &mut Ui, tokens: &Tokens, salvar: &str, pronto: bool, remover: Option<&str>) -> Acao {
+    ui.add_space(20.0);
+    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+        let mut acao = Acao::Nada;
+        let sim = ui.add_enabled_ui(pronto, |ui| botao(ui, tokens, Peso::Principal, icones::SALVAR, salvar)).inner;
+        if sim.clicked() {
+            acao = Acao::Salvar;
+        }
+        let fechar = botao(ui, tokens, Peso::Comum, icones::FECHAR, "Fechar");
+        if fechar.clicked() {
+            acao = Acao::Fechar;
+        }
+        focar_ao_abrir(ui, fechar.id);
+        if let Some(texto) = remover {
+            ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                if botao(ui, tokens, Peso::Discreto, icones::REMOVER, texto).clicked() {
+                    acao = Acao::Remover;
+                }
+            });
+        }
+        acao
+    })
+    .inner
+}
+
+/// Põe o teclado dentro do diálogo. Quem quer outro começo foca antes dos botões.
 fn focar_ao_abrir(ui: &Ui, id: Id) {
     let foco = ui.memory(|memoria| memoria.focused());
     let dentro =

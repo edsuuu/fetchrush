@@ -1,84 +1,19 @@
 //! A janela inteira com o motor de verdade, baixando do `puxa-falhas`.
 
+#[path = "comum/real.rs"]
+mod real;
+
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::{Duration, Instant};
 
-use eframe::egui::{Event, Key, Modifiers};
-use egui_kittest::Harness;
+use eframe::egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
-use puxa_app::janela::Janela;
-use puxa_app::ponte::{Lista, Pedido};
+use puxa_app::ponte::Pedido;
 use puxa_falhas::{Corpo, Modo, Servidor, gerar};
-use puxa_motor::Tempos;
-use puxa_motor::dominio::estado::{Download, Situacao};
-
-type Aberta = Harness<'static, Option<Janela>>;
-
-fn abrir(dados: &Path) -> Aberta {
-    let dados = dados.to_owned();
-    let mut janela = Harness::builder().with_size([1100.0, 720.0]).build_ui_state(
-        move |ui, janela: &mut Option<Janela>| {
-            janela.get_or_insert_with(|| Janela::abrir(ui.ctx(), dados.clone(), Tempos::default())).desenhar(ui);
-        },
-        None,
-    );
-    esperar(&mut janela, "a lista abrir", |janela| !matches!(quadro(janela).lista, Lista::Abrindo));
-    janela
-}
-
-fn quadro(janela: &Aberta) -> puxa_app::ponte::Quadro {
-    janela.state().as_ref().unwrap().ponte().quadro()
-}
-
-fn downloads(janela: &Aberta) -> Vec<Download> {
-    match quadro(janela).lista {
-        Lista::Aberta(retrato) => retrato.estado.downloads.clone(),
-        outra => panic!("a lista não abriu: {outra:?}"),
-    }
-}
-
-fn esperar(janela: &mut Aberta, o_que: &str, pronto: impl Fn(&Aberta) -> bool) {
-    let limite = Instant::now() + Duration::from_secs(30);
-    loop {
-        janela.step();
-        if pronto(janela) {
-            janela.step();
-            return;
-        }
-        assert!(Instant::now() < limite, "passou de 30 s esperando {o_que}");
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn tecla(janela: &mut Aberta, tecla: Key) {
-    janela.key_press(tecla);
-    janela.run_steps(3);
-}
-
-/// Cola o endereço, escreve a pasta e confirma: só teclado.
-fn adicionar(janela: &mut Aberta, url: String, pasta: &Path) {
-    let quantos = downloads(janela).len();
-    janela.event(Event::Paste(url));
-    janela.run_steps(3);
-    tecla(janela, Key::Tab);
-    janela.event(Event::Text(pasta.to_str().unwrap().to_owned()));
-    janela.run_steps(2);
-    tecla(janela, Key::Enter);
-    esperar(janela, "o download entrar", |janela| downloads(janela).len() == quantos + 1);
-    esperar(janela, "o formulário fechar", |janela| janela.query_by_label("Cancelar").is_none());
-}
+use puxa_motor::dominio::estado::Situacao;
+use real::{Aberta, abrir, adicionar, downloads, esperar, pastas, tecla};
 
 fn situacao(janela: &Aberta, posicao: usize) -> Situacao {
     downloads(janela)[posicao].situacao.clone()
-}
-
-fn pastas() -> (tempfile::TempDir, PathBuf, PathBuf) {
-    let raiz = tempfile::tempdir().unwrap();
-    let (dados, destino) = (raiz.path().join("dados"), raiz.path().join("destino"));
-    fs::create_dir(&destino).unwrap();
-    (raiz, dados, destino)
 }
 
 #[test]
@@ -174,8 +109,8 @@ fn a_segunda_janela_na_mesma_pasta_diz_que_ja_esta_aberta() {
     let (_raiz, dados, _) = pastas();
     let primeira = abrir(&dados);
     let segunda = abrir(&dados);
-    segunda.get_by_label("A lista não abriu");
-    assert!(segunda.query_all_by_label_contains("já está aberto").next().is_some());
+    segunda.get_by_label("O Puxa já está aberto");
+    assert!(segunda.query_by_label_contains("Nada foi alterado").is_some());
     drop(primeira);
 }
 

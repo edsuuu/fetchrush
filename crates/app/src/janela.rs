@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 
-use eframe::egui::{Context, Ui};
+use eframe::egui::{Context, Ui, ViewportCommand};
 use puxa_motor::Tempos;
 
 use crate::ponte::{Pedido, Ponte};
@@ -16,9 +16,11 @@ pub struct Janela {
 }
 
 impl Janela {
-    pub fn abrir(contexto: &Context, dados: PathBuf, tempos: Tempos) -> Self {
+    /// Sem `com_api`, a porta da extensão não é aberta: é como os testes não disputam a 4260.
+    pub fn abrir(contexto: &Context, dados: PathBuf, tempos: Tempos, com_api: bool) -> Self {
         let contexto = contexto.clone();
-        Self { tela: Tela::default(), ponte: Ponte::abrir(dados, tempos, move || contexto.request_repaint()) }
+        let ponte = Ponte::abrir(dados, tempos, com_api, move || contexto.request_repaint());
+        Self { tela: Tela::default(), ponte }
     }
 
     pub fn ponte(&self) -> &Ponte {
@@ -39,6 +41,7 @@ impl Janela {
                         self.ponte.queixar(motivo);
                     }
                 }
+                Pedido::Fechar => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
                 pedido => self.ponte.pedir(pedido),
             }
             ui.ctx().request_repaint();

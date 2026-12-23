@@ -1,8 +1,11 @@
 //! A janela por dentro: função do `Quadro` que devolve `Pedido`s. Não toca disco nem rede.
 
 mod adicionar;
+mod ajustes;
+mod categorias;
 mod detalhe;
 mod dialogo;
+mod filas;
 mod lista;
 mod remover;
 
@@ -12,14 +15,17 @@ use eframe::egui::{
     Align, CentralPanel, Context, Event, FocusDirection, Frame, Key, Layout, Margin, Modifiers, Panel, RichText,
     ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2,
 };
-use puxa_motor::dominio::estado::{Ajustes, Download, Situacao, Tema};
+use puxa_motor::Categoria;
+use puxa_motor::dominio::estado::{Ajustes, Download, Fila, Situacao, Tema};
 
 use crate::componentes::{self, Aba, Peso, aba, botao, botao_de_icone};
 use crate::mapa::Cortes;
-use crate::ponte::{Lista, Pedido, Quadro, Retrato};
+use crate::ponte::{EstadoDaApi, Lista, Pedido, Quadro, Retrato};
 use crate::tema::{self, ALTURA, Tokens};
 use crate::{formato, icones};
 use adicionar::Adicionar;
+use categorias::Categorias;
+use filas::Filas;
 use lista::{Filtro, Linha, Ordem, Selecao};
 
 /// Abaixo disto a lateral mostra só ícone e conta, para o nome do arquivo caber.
@@ -28,6 +34,9 @@ const JANELA_LARGA: f32 = 1000.0;
 enum Dialogo {
     Adicionar(Adicionar),
     Remover { apagar_parcial: bool },
+    Filas(Filas),
+    Categorias(Categorias),
+    Ajustes(ajustes::Formulario),
 }
 
 /// Só o que é da interface: seleção, ordem, filtro e diálogo aberto.
@@ -90,7 +99,7 @@ impl Tela {
         let padrao = Ajustes::default();
         let ajustes = match &quadro.lista {
             Lista::Aberta(retrato) => &retrato.estado.ajustes,
-            Lista::Abrindo | Lista::Falhou(_) => &padrao,
+            Lista::Abrindo | Lista::JaAberto | Lista::Falhou(_) => &padrao,
         };
         if !self.vestir(ui, ajustes) {
             return Vec::new();
@@ -105,6 +114,7 @@ impl Tela {
                 let resposta = ui.label(RichText::new("Abrindo a sua lista…").color(tokens.texto_2));
                 componentes::anunciar(ui, &resposta, "Abrindo a sua lista");
             }),
+            Lista::JaAberto => ja_aberto(ui, tokens, &mut pedidos),
             Lista::Falhou(motivo) => nao_abriu(ui, tokens, &formato::frase(motivo)),
             Lista::Aberta(retrato) => self.aberta(ui, tokens, quadro, retrato, &mut pedidos),
         }
@@ -210,6 +220,10 @@ impl Tela {
             self.abrir_adicionar(contexto, String::new());
             return;
         }
+        if comando(Key::Comma) {
+            self.abrir_ajustes(contexto, retrato);
+            return;
+        }
         let colado = contexto.input(|entrada| {
             entrada.events.iter().find_map(|evento| match evento {
                 Event::Paste(texto) => Some(texto.trim().to_owned()),
@@ -244,11 +258,15 @@ impl Tela {
         }
     }
 
-    /// Um endereço colado na lista abre o diálogo já preenchido.
+    /// O que foi colado na lista abre o diálogo já preenchido. Num lote, basta uma linha ser
+    /// endereço: o diálogo aponta as outras.
     fn colar(&mut self, contexto: &Context, texto: String) {
-        let minusculo = texto.to_lowercase();
-        let e_endereco = minusculo.starts_with("http://") || minusculo.starts_with("https://");
-        if e_endereco && !texto.contains(char::is_whitespace) {
+        let e_endereco = |linha: &str| {
+            let linha = linha.trim().to_lowercase();
+            linha.starts_with("http://") || linha.starts_with("https://")
+        };
+        let um_so = texto.lines().count() == 1;
+        if texto.lines().any(e_endereco) && !(um_so && texto.contains(char::is_whitespace)) {
             self.abrir_adicionar(contexto, texto);
         } else {
             self.recado = Some("O que está copiado não é um endereço de arquivo.".to_owned());
@@ -256,8 +274,33 @@ impl Tela {
     }
 
     fn abrir_adicionar(&mut self, contexto: &Context, endereco: String) {
+        self.abrir(contexto, Dialogo::Adicionar(Adicionar::novo(endereco)));
+    }
+
+    fn abrir_ajustes(&mut self, contexto: &Context, retrato: &Retrato) {
+        self.abrir(contexto, Dialogo::Ajustes(ajustes::Formulario::de(&retrato.estado.ajustes)));
+    }
+
+    /// Na fila que o filtro mostra, ou na primeira.
+    fn abrir_filas(&mut self, contexto: &Context, retrato: &Retrato) {
+        let filas = &retrato.estado.filas;
+        let do_filtro = |fila: &&Fila| self.filtro == Filtro::Fila(fila.nome.clone());
+        let fila = filas.iter().find(do_filtro).or_else(|| filas.first());
+        let tela = fila.map(Filas::de).unwrap_or_default();
+        self.abrir(contexto, Dialogo::Filas(tela));
+    }
+
+    /// Na categoria que o filtro mostra, ou na primeira.
+    fn abrir_categorias(&mut self, contexto: &Context, retrato: &Retrato) {
+        let categorias = &retrato.estado.categorias;
+        let do_filtro = |categoria: &Categoria| self.filtro == Filtro::Categoria(categoria.nome.clone());
+        let posicao = categorias.iter().position(do_filtro).unwrap_or(0);
+        self.abrir(contexto, Dialogo::Categorias(Categorias::de(categorias, posicao)));
+    }
+
+    fn abrir(&mut self, contexto: &Context, dialogo: Dialogo) {
         self.recado = None;
-        self.dialogo = Some(Dialogo::Adicionar(Adicionar::novo(endereco)));
+        self.dialogo = Some(dialogo);
         contexto.request_repaint();
     }
 
@@ -349,7 +392,9 @@ impl Tela {
                 if pausar_tudo.clicked() {
                     pedidos.push(Pedido::PausarTudo);
                 }
+                divisa(ui, tokens);
             }
+            self.acoes_de_configurar(ui, tokens, retrato);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let ajustes = &retrato.estado.ajustes;
                 let (icone, texto, tema) = match ajustes.tema {
@@ -380,6 +425,27 @@ impl Tela {
         }
     }
 
+    fn acoes_de_configurar(&mut self, ui: &mut Ui, tokens: &Tokens, retrato: &Retrato) {
+        let larga = ui.ctx().content_rect().width() >= JANELA_LARGA;
+        let acao = |ui: &mut Ui, icone, texto| {
+            let resposta = if larga {
+                botao(ui, tokens, Peso::Discreto, icone, texto)
+            } else {
+                botao_de_icone(ui, tokens, icone, texto)
+            };
+            resposta.clicked()
+        };
+        if acao(ui, icones::AGENDA, "Filas e agenda") {
+            self.abrir_filas(ui.ctx(), retrato);
+        }
+        if acao(ui, icones::CATEGORIAS, "Categorias") {
+            self.abrir_categorias(ui.ctx(), retrato);
+        }
+        if acao(ui, icones::AJUSTES, "Ajustes") {
+            self.abrir_ajustes(ui.ctx(), retrato);
+        }
+    }
+
     fn lateral(&mut self, ui: &mut Ui, tokens: &Tokens, retrato: &Retrato, so_icone: bool) {
         ui.ctx().accesskit_node_builder(ui.unique_id(), |no| {
             no.set_role(Role::TabList);
@@ -401,6 +467,8 @@ impl Tela {
                     secao = da_secao;
                     titulo_da_secao(ui, tokens, da_secao.unwrap_or_default(), so_icone);
                 }
+                let parada = |nome: &String| retrato.estado.filas.iter().any(|fila| &fila.nome == nome && !fila.ligada);
+                let com_parada;
                 let (icone, cor, texto) = match &filtro {
                     Filtro::Todos => (icones::TODOS, tokens.texto, "Todos"),
                     Filtro::Andando => (icones::BAIXANDO, tokens.laranja_texto, "Ativos"),
@@ -409,6 +477,10 @@ impl Tela {
                     Filtro::Concluidos => (icones::CONCLUIDO, tokens.ok, "Concluídos"),
                     Filtro::ComErro => (icones::ERRO, tokens.erro, "Com erro"),
                     Filtro::Categoria(nome) => (componentes::icone_da_categoria(nome), tokens.texto_2, nome.as_str()),
+                    Filtro::Fila(nome) if parada(nome) => {
+                        com_parada = format!("{nome} (parada)");
+                        (icones::PAUSADO, tokens.texto_2, com_parada.as_str())
+                    }
                     Filtro::Fila(nome) => (icones::FILA, tokens.texto_2, nome.as_str()),
                 };
                 let escolhida = self.filtro == filtro;
@@ -557,12 +629,14 @@ impl Tela {
                 1 => "1 ativo".to_owned(),
                 _ => format!("{ativos} ativos"),
             }));
-            let Some(recado) = quadro.queixa.as_deref().map(formato::frase).or_else(|| self.recado.clone()) else {
+            let recado = quadro.queixa.as_deref().map(formato::frase).or_else(|| self.recado.clone());
+            if recado.is_none() {
                 ui.label(legenda(limite));
-                return;
-            };
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
+                self.estado_da_api(ui, tokens, &quadro.api, retrato);
+                let Some(recado) = recado else { return };
                 if botao_de_icone(ui, tokens, icones::FECHAR, "Dispensar aviso").clicked() {
                     self.recado = None;
                     pedidos.push(Pedido::EsquecerQueixa);
@@ -579,6 +653,18 @@ impl Tela {
                 componentes::desenhar_icone(ui, area.center(), icones::ALERTA, cor);
             });
         });
+    }
+
+    /// Onde a extensão acha esta janela, ou por que não acha. Leva aos ajustes.
+    fn estado_da_api(&mut self, ui: &mut Ui, tokens: &Tokens, api: &EstadoDaApi, retrato: &Retrato) {
+        let (icone, texto) = match api {
+            EstadoDaApi::Desligada => return,
+            EstadoDaApi::NoAr { porta, .. } => (icones::EXTENSAO, format!("Extensão em 127.0.0.1:{porta}")),
+            EstadoDaApi::Falhou { porta, .. } => (icones::ALERTA, format!("Porta {porta} não abriu")),
+        };
+        if botao(ui, tokens, Peso::Discreto, icone, &texto).clicked() {
+            self.abrir_ajustes(ui.ctx(), retrato);
+        }
     }
 
     fn painel(&mut self, ui: &mut Ui, tokens: &Tokens, retrato: &Retrato, pedidos: &mut Vec<Pedido>) {
@@ -613,8 +699,8 @@ impl Tela {
         let Some(mut dialogo) = self.dialogo.take() else { return };
         let fechou = match &mut dialogo {
             Dialogo::Adicionar(adicionar) => {
-                let resposta = quadro.resposta.as_ref();
-                let fim = adicionar.desenhar(ui, tokens, resposta, &retrato.estado.ajustes, pedidos);
+                let do_estado = (&retrato.estado.ajustes, retrato.estado.filas.as_slice());
+                let fim = adicionar.desenhar(ui, tokens, quadro.resposta.as_ref(), do_estado, pedidos);
                 if let adicionar::Fim::Entrou(id) = fim {
                     self.mostrar(id, retrato);
                 }
@@ -623,6 +709,13 @@ impl Tela {
             Dialogo::Remover { apagar_parcial } => {
                 let escolhidos: Vec<&Download> = self.selecionados(retrato).collect();
                 remover::desenhar(ui, tokens, &escolhidos, apagar_parcial, pedidos)
+            }
+            Dialogo::Filas(filas) => filas.desenhar(ui, tokens, quadro.resposta.as_ref(), retrato, pedidos),
+            Dialogo::Categorias(categorias) => {
+                categorias.desenhar(ui, tokens, quadro.resposta.as_ref(), retrato, pedidos)
+            }
+            Dialogo::Ajustes(formulario) => {
+                formulario.desenhar(ui, tokens, quadro.resposta.as_ref(), &quadro.api, pedidos)
             }
         };
         if fechou {
@@ -646,9 +739,13 @@ impl Tela {
 
     /// A pasta que a pessoa escolheu no diálogo do sistema.
     pub fn escolher_pasta(&mut self, pasta: &std::path::Path) {
-        if let Some(Dialogo::Adicionar(adicionar)) = &mut self.dialogo {
-            adicionar.pasta = formato::caminho_curto(pasta);
-        }
+        let campo = match &mut self.dialogo {
+            Some(Dialogo::Adicionar(adicionar)) => &mut adicionar.pasta,
+            Some(Dialogo::Categorias(categorias)) => &mut categorias.pasta,
+            Some(Dialogo::Ajustes(formulario)) => &mut formulario.pasta,
+            _ => return,
+        };
+        *campo = formato::caminho_curto(pasta);
     }
 }
 
@@ -691,6 +788,24 @@ fn barra_por_encher(ui: &mut Ui, tokens: &Tokens) {
         let x = area.left() + largura * corte as f32 / TRECHOS as f32;
         ui.painter().vline(x, area.y_range(), (3.0, tokens.superficie));
     }
+}
+
+/// Duas janelas na mesma lista escreveriam uma por cima da outra: esta só avisa e sai.
+fn ja_aberto(ui: &mut Ui, tokens: &Tokens, pedidos: &mut Vec<Pedido>) {
+    meio(ui, 140.0, |ui| {
+        titulo(ui, tokens, "O Puxa já está aberto");
+        ui.add_space(6.0);
+        let motivo = "Outra janela, ou um comando puxa, está usando a sua lista.";
+        let resposta = ui.label(RichText::new(motivo).color(tokens.texto));
+        componentes::anunciar(ui, &resposta, motivo);
+        ui.add_space(6.0);
+        let saida = "Use aquela, ou feche-a e abra o Puxa de novo. Nada foi alterado.";
+        ui.label(RichText::new(saida).color(tokens.texto_2));
+        ui.add_space(20.0);
+        if botao(ui, tokens, Peso::Principal, icones::FECHAR, "Fechar").clicked() {
+            pedidos.push(Pedido::Fechar);
+        }
+    });
 }
 
 fn nao_abriu(ui: &mut Ui, tokens: &Tokens, motivo: &str) {

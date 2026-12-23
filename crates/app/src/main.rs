@@ -102,7 +102,7 @@ fn rodar() -> Result<(), String> {
         "Puxa",
         opcoes,
         Box::new(move |criacao| {
-            Ok(Box::new(Aplicativo { janela: Janela::abrir(&criacao.egui_ctx, dados, Tempos::default()), foto }))
+            Ok(Box::new(Aplicativo { janela: Janela::abrir(&criacao.egui_ctx, dados, Tempos::default(), true), foto }))
         }),
     );
     aberta.map_err(|erro| format!("a janela não abriu: {erro}"))?;

@@ -4,7 +4,7 @@ mod comum;
 
 use std::path::PathBuf;
 
-use comum::{Janela, abrir, linhas, mudar, muitos, pedidos, quadro, selecionadas, sessao};
+use comum::{Janela, abrir, linhas, mudar, muitos, no_ar, ocupada, pedidos, quadro, selecionadas, sessao};
 use eframe::egui::accesskit::{Action, Role};
 use eframe::egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::{By, NodeT, Queryable};
@@ -43,6 +43,44 @@ fn sem_nome<Estado>(janela: &egui_kittest::Harness<'_, Estado>) -> Vec<String> {
     nos.map(|no| format!("{:?} em {:?}", no.accesskit_node().role(), no.rect())).collect()
 }
 
+#[test]
+fn ja_aberto_avisa_e_fecha_pelo_teclado() {
+    let mut janela = abrir(Quadro { lista: Lista::JaAberto, ..Quadro::default() }, TAMANHO, 1.0);
+    janela.get_by_label("O Puxa já está aberto");
+    tab_ate(&mut janela, "Fechar");
+    tecla(&mut janela, Key::Space);
+    assert_eq!(pedidos(&mut janela), [Pedido::Fechar]);
+}
+
+/// Critério 21: o que abre pela barra também abre pelo teclado, com o foco à vista no formulário.
+#[test]
+fn filas_categorias_e_ajustes_abrem_so_com_tab_e_guardam_o_foco_dentro() {
+    let mut janela = sessao_aberta();
+    for (botao, primeiro) in [("Filas e agenda", "Fechar"), ("Categorias", "Fechar"), ("Ajustes", "Cancelar")] {
+        tab_ate(&mut janela, botao);
+        tecla(&mut janela, Key::Space);
+        assert_eq!(focado(&janela), primeiro, "{botao}");
+        tecla(&mut janela, Key::Escape);
+    }
+    assert!(pedidos(&mut janela).is_empty(), "abrir e desistir não pede nada");
+}
+
+/// Na menor janela o formulário não cabe: o Tab rola até o campo, e os botões continuam à vista.
+#[test]
+fn na_menor_janela_o_tab_rola_o_formulario_ate_o_campo() {
+    let mut janela = abrir(quadro(sessao(), Tema::Escuro), [760.0, 480.0], 1.0);
+    janela.get_by_label("Filas e agenda").click();
+    janela.run();
+    janela.get_by_label("Ligar e desligar por horário").click();
+    janela.run();
+    let botoes = janela.get_by_label("Salvar fila").rect();
+    assert!(botoes.bottom() < 480.0, "os botões aparecem: {botoes:?}");
+    tab_ate(&mut janela, "Só num dia");
+    janela.run();
+    let campo = janela.get_by_label("Só num dia").rect();
+    assert!(campo.bottom() <= botoes.top(), "o campo com o foco ficou escondido: {campo:?} {botoes:?}");
+}
+
 /// Tab até o controle com esse nome. Falha se der a volta sem achar.
 fn tab_ate(janela: &mut Janela, nome: &str) {
     for _ in 0..60 {
@@ -77,10 +115,39 @@ fn nenhum_controle_sem_nome_em_nenhum_estado() {
             tecla(&mut janela, Key::Escape);
             com(&mut janela, Modifiers::COMMAND, Key::N);
             conferir(&janela, "adicionar");
+            janela.event(Event::Text("https://exemplo.org/a.iso".to_owned()));
+            com(&mut janela, Modifiers::SHIFT, Key::Enter);
+            janela.event(Event::Text("errado".to_owned()));
+            janela.run();
+            conferir(&janela, "lote com erro");
+            tecla(&mut janela, Key::Escape);
+            janela.get_by_label("Filas e agenda").click();
+            janela.run();
+            janela.get_by_label("Ligar e desligar por horário").click();
+            janela.run();
+            conferir(&janela, "filas");
+            janela.get_by_label("Nova fila").click();
+            janela.run();
+            conferir(&janela, "fila nova");
+            tecla(&mut janela, Key::Escape);
+            janela.get_by_role_and_label(Role::Button, "Categorias").click();
+            janela.run();
+            conferir(&janela, "categorias");
+            tecla(&mut janela, Key::Escape);
+            for api in [no_ar(), ocupada()] {
+                janela.state_mut().quadro.api = api;
+                janela.run();
+                conferir(&janela, "barra com a extensão");
+                com(&mut janela, Modifiers::COMMAND, Key::Comma);
+                conferir(&janela, "ajustes");
+                tecla(&mut janela, Key::Escape);
+                assert!(janela.query_by_label("Porta").is_none(), "o Esc fecha os ajustes");
+            }
         }
     }
-    let falhou = Quadro { lista: Lista::Falhou("em uso".to_owned()), ..Quadro::default() };
-    for quadro in [Quadro::default(), falhou] {
+    let falhou = Quadro { lista: Lista::Falhou("sem permissão".to_owned()), ..Quadro::default() };
+    let ja_aberto = Quadro { lista: Lista::JaAberto, ..Quadro::default() };
+    for quadro in [Quadro::default(), falhou, ja_aberto] {
         conferir(&abrir(quadro, TAMANHO, 1.0), "sem lista");
     }
 }
@@ -219,7 +286,8 @@ fn adicionar_pelo_teclado_espera_a_resposta_mostra_a_recusa_e_leva_ao_item() {
     janela.event(Event::Text("https://exemplo.org/a.iso".to_owned()));
     janela.run();
     tecla(&mut janela, Key::Enter);
-    let pedido = Pedido::Adicionar { url: "https://exemplo.org/a.iso".to_owned(), pasta: None, agora: true };
+    let urls = vec!["https://exemplo.org/a.iso".to_owned()];
+    let pedido = Pedido::Adicionar { urls, pasta: None, fila: None };
     assert_eq!(pedidos(&mut janela), [pedido]);
     // Enquanto espera, Enter de novo não repete o pedido nem cancela.
     tecla(&mut janela, Key::Enter);
@@ -251,7 +319,9 @@ fn colar_um_endereco_abre_o_formulario_e_outro_texto_explica() {
     janela.event(Event::Paste(" https://exemplo.org/a.iso\n".to_owned()));
     janela.run();
     tecla(&mut janela, Key::Enter);
-    assert!(matches!(&pedidos(&mut janela)[..], [Pedido::Adicionar { url, .. }] if url == "https://exemplo.org/a.iso"));
+    assert!(
+        matches!(&pedidos(&mut janela)[..], [Pedido::Adicionar { urls, .. }] if urls[..] == ["https://exemplo.org/a.iso"])
+    );
 }
 
 #[test]

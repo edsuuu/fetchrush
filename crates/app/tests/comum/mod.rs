@@ -12,7 +12,7 @@ use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use exemplos::download;
-use puxa_app::ponte::{Lista, Pedido, Quadro, Retrato};
+use puxa_app::ponte::{EstadoDaApi, Lista, Pedido, Quadro, Retrato};
 use puxa_app::ritmo::Ritmo;
 use puxa_app::telas::Tela;
 use puxa_motor::Faixa;
@@ -54,6 +54,14 @@ pub fn abrir(quadro: Quadro, tamanho: [f32; 2], escala: f32) -> Janela {
     );
     janela.run();
     janela
+}
+
+pub fn no_ar() -> EstadoDaApi {
+    EstadoDaApi::NoAr { porta: 4260, token: "0123456789abcdef".repeat(4) }
+}
+
+pub fn ocupada() -> EstadoDaApi {
+    EstadoDaApi::Falhou { porta: 4260, motivo: "outro programa já usa essa porta".to_owned() }
 }
 
 /// Troca a lista, como a ponte faz.

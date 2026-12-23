@@ -1,2 +1,6 @@
 /target
 .DS_Store
+# Sobras da comparação de imagens.
+*.diff.png
+*.new.png
+*.old.png

@@ -5,12 +5,15 @@
 
 mod comum;
 
-use comum::{Item, Janela, MIB, abrir, com_trechos, exemplos::download, muitos, quadro, sessao};
+use comum::{Item, Janela, MIB, abrir, com_trechos, exemplos::download, mudar, muitos, no_ar, ocupada, quadro, sessao};
+use eframe::egui::accesskit::Role;
 use eframe::egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{SnapshotOptions, SnapshotResults};
 use puxa_app::ponte::{Lista, Quadro};
-use puxa_motor::dominio::estado::{Situacao, Tema};
+use puxa_motor::NaiveTime;
+use puxa_motor::dominio::agenda::Agenda;
+use puxa_motor::dominio::estado::{Fila, Situacao, Tema};
 
 const TAMANHOS: [[f32; 2]; 3] = [[760.0, 560.0], [1100.0, 720.0], [1440.0, 900.0]];
 
@@ -48,7 +51,7 @@ fn selecionar(janela: &mut Janela, nome: &str) {
 #[test]
 fn lista_com_todos_os_estados() {
     let mut resultados = SnapshotResults::new();
-    fotografar(&mut resultados, "lista", &sessao(), &TAMANHOS, |_| {});
+    fotografar(&mut resultados, "lista", &sessao(), &TAMANHOS, |janela| janela.state_mut().quadro.api = no_ar());
 }
 
 #[test]
@@ -141,10 +144,75 @@ fn remover_pela_metade() {
     });
 }
 
+#[test]
+fn filas_e_agenda() {
+    let mut resultados = SnapshotResults::new();
+    fotografar(&mut resultados, "filas", &sessao(), &TAMANHOS[..2], |janela| {
+        mudar(janela, |retrato| {
+            let hora = |texto| NaiveTime::parse_from_str(texto, "%H:%M").unwrap();
+            let agenda = Agenda { inicio: hora("03:00"), parada: Some(hora("06:00")), dia: None };
+            let fila = Fila { nome: "Madrugada".to_owned(), simultaneos: 2, ligada: false, agenda: Some(agenda) };
+            retrato.estado.filas.push(fila);
+        });
+        janela.run();
+        janela.get_by_label("Filas e agenda").click();
+        janela.run();
+        // A lateral tem a mesma aba; a do diálogo vem depois.
+        janela.get_all_by_label("Madrugada (parada), 0").last().unwrap().click();
+    });
+}
+
+/// A menor janela que o produto aceita.
+#[test]
+fn filas_na_menor_janela() {
+    let mut resultados = SnapshotResults::new();
+    fotografar(&mut resultados, "filas-baixa", &sessao(), &[[760.0, 480.0]], |janela| {
+        janela.get_by_label("Filas e agenda").click();
+        janela.run();
+        janela.get_by_label("Ligar e desligar por horário").click();
+    });
+}
+
+#[test]
+fn categorias_e_ajustes() {
+    let mut resultados = SnapshotResults::new();
+    fotografar(&mut resultados, "categorias", &sessao(), &TAMANHOS[..2], |janela| {
+        janela.get_by_role_and_label(Role::Button, "Categorias").click();
+    });
+    fotografar(&mut resultados, "ajustes", &sessao(), &TAMANHOS[..2], |janela| {
+        janela.state_mut().quadro.api = no_ar();
+        janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+    });
+    fotografar(&mut resultados, "porta-ocupada", &sessao(), &TAMANHOS[..2], |janela| {
+        janela.state_mut().quadro.api = ocupada();
+        janela.run();
+        janela.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+    });
+    fotografar(&mut resultados, "porta-ocupada-barra", &sessao(), &TAMANHOS[..1], |janela| {
+        janela.state_mut().quadro.api = ocupada();
+    });
+}
+
+#[test]
+fn lote_com_uma_linha_invalida() {
+    let mut resultados = SnapshotResults::new();
+    fotografar(&mut resultados, "lote", &sessao(), &TAMANHOS[..2], |janela| {
+        let mut linhas: Vec<String> = (1..=20).map(|n| format!("https://exemplo.org/fita-{n:02}.flac")).collect();
+        linhas[3] = "exemplo.org/sem-protocolo.flac".to_owned();
+        janela.event(Event::Paste(linhas.join("\n")));
+    });
+}
+
 /// Sem a lista não há tema guardado: vale o padrão, escuro.
 #[test]
-fn lista_que_nao_abriu() {
-    let lista = Lista::Falhou("o Puxa já está aberto nesta pasta de dados".to_owned());
-    let mut janela = abrir(Quadro { lista, serie: 1, ..Quadro::default() }, TAMANHOS[1], 2.0);
-    gravar(&mut SnapshotResults::new(), &mut janela, "app-nao-abriu-escuro-1100");
+fn sem_a_lista() {
+    let falhou = Lista::Falhou("não deu para ler a lista: permissão negada".to_owned());
+    let mut resultados = SnapshotResults::new();
+    for (cena, lista) in [("nao-abriu", falhou), ("ja-aberto", Lista::JaAberto)] {
+        for tamanho in &TAMANHOS[..2] {
+            let quadro = Quadro { lista: lista.clone(), serie: 1, ..Quadro::default() };
+            let mut janela = abrir(quadro, *tamanho, 2.0);
+            gravar(&mut resultados, &mut janela, &format!("app-{cena}-escuro-{}", tamanho[0]));
+        }
+    }
 }
