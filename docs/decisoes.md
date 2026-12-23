@@ -81,7 +81,7 @@ Onde a correção adotada difere da sugerida, e por quê:
 | Servidor de exemplo | `puxa-falhas` também é um binário pequeno: porta, nome, tamanho, taxa, corte e "ignora Range". Mostra o endereço e o SHA-256. É o que a demonstração do README usa |
 | Vaga do `puxa-falhas` | Uma resposta deixa de contar como simultânea antes do último byte, não depois. O cliente que recebe esse byte já abre a próxima conexão, e contar depois acusava duas conexões onde havia uma: o teste do critério 8 falhava de vez em quando |
 | Servidor fora do ar | A sonda usa a mesma regra de tentativas dos trechos (0,5 s dobrando até 30 s). Com a conexão recusada, a CLI leva cerca de 1 min para desistir. Quem quer desistir antes usa Ctrl-C |
-| Dependências sem uso ainda | `egui_extras` e `image` no app (tabela e `--print`), `chrono`, `getrandom`, `hyper`, `hyper-util`, `http-body-util` e `subtle` no motor, `reqwest` na CLI: declaradas para o `Cargo.lock` não mudar até a T9 |
+| Dependências sem uso ainda | `image` no app (`--print`), `chrono`, `getrandom`, `hyper`, `hyper-util`, `http-body-util` e `subtle` no motor, `reqwest` na CLI: declaradas para o `Cargo.lock` não mudar até a T9 |
 
 ## T2: velocidade, conexões, nomes e HTTPS (23/12/2026)
 
@@ -129,3 +129,24 @@ Onde a correção adotada difere da sugerida, e por quê:
 | Velocidade e tempo restante | Não estão na foto do serviço: a janela calcula pelo avanço de `baixados` |
 | `Cargo.lock` | O `chrono` ganhou a feature `serde`, para guardar a agenda. Nenhum pacote novo |
 | Fora da lista de arquivos da T3 | `download.rs` passou a informar a pasta real na foto, `sonda.rs` recusa endereço com mais de 8 KiB (a arquitetura pedia e não havia) |
+
+## T5: janela (23/12/2026)
+
+| Assunto | Decisão e motivo |
+|---|---|
+| Fontes de outros alfabetos | O `eframe` ganhou a feature `system_fonts`: nome em japonês ou árabe usa a fonte do sistema. São 9 pacotes a mais no `Cargo.lock`, resolvidos sem rede |
+| `egui_extras` | Saiu. A lista usa `ScrollArea::show_rows`, que já desenha só as linhas à vista |
+| Fontes do projeto | Copiadas de pacotes oficiais que já estavam no Mac, com licença e SHA-256 em `assets/README.md`. Do Big Shoulders, só o peso 800 |
+| Nome do arquivo | Sempre na grafia do disco, também no título do detalhe. Caixa alta só no título dos diálogos |
+| Cor da barra | Laranja andando, cinza parado, verde e sem cortes quando concluiu. O trilho escuro foi de `#2A2A2A` para `#363636`, para o contraste com o fundo da linha |
+| Tamanho desconhecido | Faixa que anda, sem porcentagem: no lugar dela aparecem os bytes baixados |
+| Estado de cada conexão | Vem do avanço do trecho nos últimos 3 s: velocidade ou "esperando". O motor não informa a conexão, e mudar o motor é de outra tarefa |
+| Motor em outra thread | Disco e rede não travam a janela. Ela manda pedidos e lê o último quadro |
+| "Começar agora" | É o padrão do formulário e continua o mesmo endereço pendente. A outra opção espera a vez na fila Principal |
+| Remover | O foco abre em Cancelar e a caixa de apagar o parcial vem desmarcada. O arquivo concluído nunca é apagado pela janela |
+| Abrir pasta | No macOS, `open -R`: só mostra. `open` sem `-R` executaria um arquivo que veio da rede |
+| Filtro "Ativos" | Junta conectando e baixando |
+| Controles que faltam | Iniciar e parar fila, ajustes, lote e agenda são da T7. Não há botão sem função |
+| Pausar, retomar ou remover milhares | O serviço grava o `estado.json` uma vez por item. Com milhares selecionados fica lento, sem travar a janela |
+| Medida do quadro | `docs/evidencias/quadro.json` conta eventos, tela e malha na CPU, com 5.000 itens. O desenho na placa de vídeo não entra |
+| `--print` | A janela grava o que ela mesma desenhou, sem capturar a tela do Mac |

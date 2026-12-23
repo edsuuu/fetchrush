@@ -235,7 +235,7 @@ Composição do app: barra de ações no topo; lateral com estados, categorias e
 | `texto-2` | `#A8A8A8` | `#5C5C5C` |
 | `laranja` (preenchimento, com texto `#0E0E0E`) | `#FF6A00` | `#FF6A00` |
 | `laranja-texto` (link, foco, número em destaque) | `#FF6A00` | `#B84700` |
-| `trilho` (fundo do mapa de trechos) | `#2A2A2A` | `#141414` |
+| `trilho` (fundo do mapa de trechos) | `#363636` | `#141414` |
 | `ok` | `#4CC38A` | `#18794E` |
 | `erro` | `#FF6B5E` | `#C62A1F` |
 
