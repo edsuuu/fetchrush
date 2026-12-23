@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puxa: design system</title>
+<link rel="stylesheet" href="../site/estilo.css">
+<style>
+    .cores { display: flex; flex-wrap: wrap; gap: var(--e2); margin-top: var(--e4); }
+    .cores span { font: 400 .8125rem var(--mono); border-top: 48px solid var(--c); width: 9.5rem; padding-top: var(--e1); }
+    .linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e3); margin-top: var(--e4); }
+    .estados { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--e4) var(--e3); margin-top: 48px; }
+    .repetir .trecho::before { animation: encher 4.31s linear both; }
+    @keyframes encher { from { width: 0; } }
+</style>
+</head>
+<body>
+<main class="faixa">
+    <section class="secao">
+        <h1>Design system do Puxa</h1>
+        <p>Os tokens e os componentes da página, em <code>site/estilo.css</code>. As cores são as do aplicativo (<code>crates/app/src/tema.rs</code>), que tem o teste de contraste.</p>
+        <div class="linha">
+            <button class="botao" type="button" onclick="document.documentElement.dataset.theme = 'light'">Tema claro</button>
+            <button class="botao" type="button" onclick="document.documentElement.dataset.theme = 'dark'">Tema escuro</button>
+        </div>
+    </section>
+
+    <section class="secao">
+        <h2>Cores</h2>
+        <div class="cores">
+            <span style="--c:var(--fundo)">--fundo</span><span style="--c:var(--superficie)">--superficie</span>
+            <span style="--c:var(--superficie-2)">--superficie-2</span><span style="--c:var(--borda)">--borda</span>
+            <span style="--c:var(--borda-controle)">--borda-controle</span><span style="--c:var(--texto)">--texto</span>
+            <span style="--c:var(--texto-2)">--texto-2</span><span style="--c:var(--laranja)">--laranja</span>
+            <span style="--c:var(--laranja-texto)">--laranja-texto</span><span style="--c:var(--trilho)">--trilho</span>
+            <span style="--c:var(--trecho-parado)">--trecho-parado</span><span style="--c:var(--pronto)">--pronto</span>
+            <span style="--c:var(--ponta)">--ponta</span><span style="--c:var(--erro)">--erro</span>
+        </div>
+    </section>
+
+    <section class="secao">
+        <h2>Letra</h2>
+        <h1>Título 800</h1>
+        <h3>Subtítulo</h3>
+        <p>Texto corrido na fonte do sistema. <a href="#">Um link</a> e <code>um comando</code>.</p>
+        <p class="mono">4,31 s · 32,48 s · 1,4 MiB/s</p>
+        <p>Espaços: 4, 8, 16, 24, 40, 72 e 120 px. Raio: 4 px. Transição: 120 ms, <code>cubic-bezier(.2, .7, .2, 1)</code>.</p>
+    </section>
+
+    <section class="secao">
+        <h2>Controles</h2>
+        <div class="linha">
+            <button class="botao" type="button">Normal</button>
+            <button class="botao botao-cheio" type="button">Principal</button>
+            <button class="botao" type="button" disabled>Desativado</button>
+            <input type="range" aria-label="Exemplo">
+        </div>
+        <p>Passe o mouse para o realce e use Tab para o foco.</p>
+        <pre><code>&lt;button class="botao" type="button"&gt;Tocar&lt;/button&gt;</code></pre>
+    </section>
+
+    <section class="secao">
+        <h2>Mapa de trechos</h2>
+        <pre><code>&lt;div class="mapa mapa-numerado" data-estado="baixando" role="img" aria-label="50% baixado"&gt;
+  &lt;span class="trecho" style="--f:.5"&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;
+&lt;/div&gt;</code></pre>
+        <div class="estados">
+            <span>Vazio</span>
+            <div class="mapa"><span class="trecho vazio"></span></div>
+            <span>Carregando</span>
+            <div class="mapa" data-estado="baixando"><span class="trecho vazio"></span><span class="trecho vazio"></span><span class="trecho vazio"></span></div>
+            <span>Baixando</span>
+            <div class="mapa mapa-numerado" data-estado="baixando" style="margin-top:0"><span class="trecho" style="--f:.5"><i></i></span><span class="trecho" style="--f:.3"><i></i></span><span class="trecho pronto" style="--f:1"><i></i></span></div>
+            <span>Pausado</span>
+            <div class="mapa" data-estado="pausado"><span class="trecho" style="--f:.5"></span><span class="trecho" style="--f:.3"></span><span class="trecho" style="--f:.8"></span></div>
+            <span>Erro</span>
+            <div class="mapa" data-estado="erro"><span class="trecho" style="--f:.6"></span></div>
+            <span>Concluído</span>
+            <div class="mapa" data-estado="concluido"><span class="trecho pronto" style="--f:1"></span></div>
+        </div>
+    </section>
+
+    <section class="secao">
+        <h2>Movimento</h2>
+        <p>Só um: os trechos enchem ao mesmo tempo, no tempo medido. Com movimento reduzido, a barra já aparece cheia.</p>
+        <div class="mapa repetir" data-estado="baixando" style="--altura:48px; margin-top:var(--e4)" id="demo">
+            <span class="trecho pronto" style="--f:1"></span><span class="trecho pronto" style="--f:1"></span><span class="trecho pronto" style="--f:1"></span><span class="trecho pronto" style="--f:1"></span>
+        </div>
+        <div class="linha">
+            <button class="botao" type="button" onclick="const d = document.getElementById('demo'); d.classList.remove('repetir'); d.offsetWidth; d.classList.add('repetir')">Repetir</button>
+        </div>
+    </section>
+</main>
+</body>
+</html>

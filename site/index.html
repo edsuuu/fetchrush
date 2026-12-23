@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puxa: gerenciador de downloads em trechos</title>
+<meta name="description" content="Gerenciador de downloads em Rust: baixa o arquivo em trechos, retoma o que caiu, com filas, agenda, limite de velocidade e linha de comando.">
+<link rel="icon" href="img/marca.svg" type="image/svg+xml">
+<link rel="preload" href="fontes/big-shoulders-display-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="estilo.css">
+<script src="corrida.js" defer></script>
+</head>
+<body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+<header class="faixa topo">
+    <a class="marca" href="./"><img src="img/marca.svg" alt="" width="34" height="34">Puxa</a>
+    <nav aria-label="Seções">
+        <a href="#aplicativo">Aplicativo</a>
+        <a href="#quando-cai">Quando cai</a>
+        <a href="#comecar">Começar</a>
+        <a href="https://github.com/edsuuu/puxa">Código</a>
+    </nav>
+</header>
+
+<main id="conteudo" class="faixa">
+    <div class="abertura">
+        <h1>Baixa em trechos e retoma o que caiu</h1>
+        <p>Gerenciador de downloads em Rust, com janela e linha de comando. Corta o arquivo em pedaços, baixa todos ao mesmo tempo e continua de onde parou.</p>
+
+        <figure class="corrida" data-corrida data-oito="4.31" data-uma="32.48">
+            <div class="pista">
+                <div class="pista-nome">
+                    <h2>8 conexões</h2>
+                    <p><small>50%</small>4,31 s</p>
+                </div>
+                <div class="mapa mapa-numerado" role="img" aria-label="50% baixado em 8 trechos" data-estado="baixando" data-mapa-oito>
+                    <span class="trecho" style="--f:.5"><i></i></span>
+                    <span class="trecho" style="--f:.5"><i></i></span>
+                    <span class="trecho" style="--f:.5"><i></i></span>
+                    <span class="trecho" style="--f:.5"><i></i></span>
+                    <span class="trecho" style="--f:.5"><i></i></span>
+                    <span class="trecho" style="--f:.5"><i></i></span>
+                    <span class="trecho" style="--f:.5"><i></i></span>
+                    <span class="trecho" style="--f:.5"><i></i></span>
+                </div>
+            </div>
+            <div class="pista">
+                <div class="pista-nome">
+                    <h2>1 conexão</h2>
+                    <p><small>6%</small>32,48 s</p>
+                </div>
+                <div class="mapa" role="img" aria-label="6% baixado em 1 trecho" data-estado="baixando" data-mapa-uma>
+                    <span class="trecho" style="--f:.063"></span>
+                </div>
+            </div>
+
+            <div class="controles" data-controles hidden>
+                <button class="botao" type="button" data-botao>Tocar</button>
+                <input type="range" min="0" max="32.48" step="0.01" value="0" aria-label="Tempo da medida, em segundos" data-tempo>
+                <span class="relogio" data-relogio aria-hidden="true">0,00 s</span>
+            </div>
+
+            <figcaption>
+                <p class="estado" data-aviso role="status">As barras mostram a medida aos 2,0 s.</p>
+                <p>Medida de 23/12/2026: arquivo de 32 MiB, servidor de teste do projeto em 127.0.0.1 limitado a 1 MiB/s por conexão. Nessa condição, 8 conexões foram 7,54 vezes mais rápidas. Em um site de verdade, o ganho depende de o servidor limitar cada conexão.</p>
+                <p>A barra de cima repete o <a href="dados/traco.json">traço gravado</a> do download. A de baixo avança por igual até o <a href="dados/medicoes.json">tempo medido</a> com 1 conexão.</p>
+            </figcaption>
+        </figure>
+    </div>
+
+    <section id="aplicativo" class="secao" aria-labelledby="titulo-aplicativo">
+        <h2 id="titulo-aplicativo">Cada trecho à vista</h2>
+        <p>A lista mostra o mapa de cada arquivo. O painel de baixo mostra o que cada conexão está trazendo, a velocidade e quanto falta.</p>
+        <figure class="janela">
+            <a href="img/janela.png"><img src="img/janela.png" width="2200" height="1440" loading="lazy" alt="Janela do Puxa com quatro downloads: um concluído e três baixando. O painel de detalhe mostra uma imagem do Ubuntu dividida em 8 trechos, cada um com sua porcentagem e velocidade."></a>
+            <figcaption>Janela real no macOS, baixando de um servidor de teste neste computador. A imagem foi gravada pela própria janela.</figcaption>
+        </figure>
+        <dl class="fatos">
+            <div><dt>Filas e agenda</dt><dd>Quantos baixam ao mesmo tempo em cada fila, e a que horas ela começa e para.</dd></div>
+            <div><dt>Categorias</dt><dd>Compactados, documentos, música, programas e vídeos, cada um na sua pasta. Dá para editar.</dd></div>
+            <div><dt>Limite</dt><dd>Um teto de velocidade para tudo, que vale mesmo com o download andando.</dd></div>
+            <div><dt>Terminal</dt><dd>O comando <code>puxa</code> usa o mesmo motor, sem abrir a janela.</dd></div>
+            <div><dt>Navegador</dt><dd>Extensão para o Chrome, carregada à mão da pasta <code>extensao/</code>.</dd></div>
+            <div><dt>Sem conta</dt><dd>Nada de cadastro, anúncio ou telemetria. A lista fica numa pasta no seu computador.</dd></div>
+        </dl>
+    </section>
+
+    <section id="quando-cai" class="secao" aria-labelledby="titulo-quando-cai">
+        <h2 id="titulo-quando-cai">Quando o download dá errado</h2>
+        <p>Antes de continuar um arquivo, o Puxa confere se o servidor ainda está entregando a mesma versão dele.</p>
+        <ul class="casos">
+            <li>
+                <h3>A conexão cai no meio</h3>
+                <div class="mapa" aria-hidden="true" data-estado="baixando"><span class="trecho pronto" style="--f:1"></span><span class="trecho" style="--f:.7"></span><span class="trecho" style="--f:.35"></span><span class="trecho" style="--f:.8"></span></div>
+                <p>Pede de novo só o que falta daquele trecho.</p>
+            </li>
+            <li>
+                <h3>O programa morre ou o computador desliga</h3>
+                <div class="mapa" aria-hidden="true" data-estado="pausado"><span class="trecho" style="--f:.6"></span><span class="trecho" style="--f:.55"></span><span class="trecho" style="--f:.65"></span><span class="trecho" style="--f:.5"></span></div>
+                <p>Na volta, lê o diário do download e continua dali.</p>
+            </li>
+            <li>
+                <h3>O arquivo muda no servidor</h3>
+                <div class="mapa" aria-hidden="true" data-estado="baixando"><span class="trecho" style="--f:.12"></span><span class="trecho" style="--f:.08"></span><span class="trecho" style="--f:.1"></span><span class="trecho" style="--f:.06"></span></div>
+                <p>Descarta o que tinha, avisa e recomeça, para não misturar duas versões.</p>
+            </li>
+            <li>
+                <h3>O servidor não entrega em partes</h3>
+                <div class="mapa" aria-hidden="true" data-estado="baixando"><span class="trecho" style="--f:.4"></span></div>
+                <p>Baixa em uma conexão só e marca “não retoma”, para você saber.</p>
+            </li>
+            <li>
+                <h3>O servidor entrega menos do que anunciou</h3>
+                <div class="mapa" aria-hidden="true" data-estado="erro"><span class="trecho" style="--f:.72"></span></div>
+                <p>Para com erro e não cria o arquivo com o nome final.</p>
+            </li>
+        </ul>
+        <p>Há casos que nenhum programa detecta só pelo HTTP. Veja os <a href="https://github.com/edsuuu/puxa#limites-conhecidos">limites conhecidos</a>.</p>
+    </section>
+
+    <section id="comecar" class="secao" aria-labelledby="titulo-comecar">
+        <h2 id="titulo-comecar">Começar</h2>
+        <p>Compile do código com o Rust 1.97.1 ou mais novo. O <a href="https://github.com/edsuuu/puxa#instalar">README</a> diz o que cada sistema pede.</p>
+        <div class="passos">
+            <div>
+                <h3>Compilar e abrir a janela</h3>
+                <pre><code>git clone https://github.com/edsuuu/puxa
+cd puxa
+cargo run --release -p puxa-app</code></pre>
+            </div>
+            <div>
+                <h3>Ou baixar pelo terminal</h3>
+                <pre><code># num terminal, o servidor de exemplo
+cargo run --release -p puxa-falhas -- \
+  --tamanho 64 --taxa 1024
+# em outro
+cargo run --release -p puxa-cli -- \
+  baixar http://127.0.0.1:4269/exemplo.bin -o baixados</code></pre>
+                <p>Rodar o mesmo comando de novo continua de onde parou.</p>
+            </div>
+        </div>
+    </section>
+</main>
+
+<footer class="faixa rodape">
+    <span>Apache-2.0</span>
+    <a href="https://github.com/edsuuu/puxa">Código</a>
+    <a href="https://github.com/edsuuu/puxa#limites-conhecidos">Limites conhecidos</a>
+    <a href="fontes/OFL-big-shoulders-display.txt">Licença da fonte de título</a>
+    <a href="fontes/OFL-ibm-plex-mono.txt">Licença da fonte de números</a>
+</footer>
+</body>
+</html>
