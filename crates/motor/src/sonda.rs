@@ -118,7 +118,7 @@ impl Rede {
 
 /// Por que o Puxa não usa este endereço, se não usa. Vale para o que a pessoa deu e para onde o
 /// servidor mandar: os dois vão para o diário, e senha não vai para arquivo.
-pub(crate) fn endereco_recusado(url: &Url) -> Option<&'static str> {
+pub fn endereco_recusado(url: &Url) -> Option<&'static str> {
     if !["http", "https"].contains(&url.scheme()) {
         return Some("só http e https");
     }

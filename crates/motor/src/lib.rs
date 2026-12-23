@@ -21,6 +21,7 @@ pub use download::{CONEXOES, Concluido, Controle, Foto, Pedido, baixar};
 pub use limite::Limite;
 pub use reqwest::Url;
 pub use servico::{Novo, Servico};
+pub use sonda::endereco_recusado;
 
 /// `PUXA_DIR`, ou a pasta de dados do sistema para o Puxa. `None` se o sistema não diz qual é.
 pub fn pasta_de_dados() -> Option<PathBuf> {
