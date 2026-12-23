@@ -1,7 +1,9 @@
 //! O que os diálogos têm em comum: moldura, título, rótulos, recados e a linha de botões.
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Align, Frame, Id, Key, Layout, Modal, RichText, ScrollArea, Ui, UiKind, Vec2, WidgetInfo};
+use eframe::egui::{
+    Align, Frame, Id, Key, Layout, Modal, RichText, ScrollArea, TextEdit, Ui, UiKind, Vec2, WidgetInfo,
+};
 
 use crate::componentes::{self, Peso, botao};
 use crate::icones;
@@ -137,6 +139,13 @@ pub fn resultado(ui: &mut Ui, tokens: &Tokens, resultado: &Result<String, String
     }
 }
 
+/// Enter num campo, ou sem foco em nada, confirma o formulário. Num botão, aperta o botão.
+pub fn enter_no_formulario(ui: &Ui) -> bool {
+    let foco = ui.memory(|memoria| memoria.focused());
+    ui.input(|entrada| entrada.key_pressed(Key::Enter) && !entrada.modifiers.shift)
+        && foco.is_none_or(|foco| TextEdit::load_state(ui.ctx(), foco).is_some())
+}
+
 /// Devolve se a pessoa confirmou e se cancelou.
 pub fn botoes(ui: &mut Ui, tokens: &Tokens, icone: char, confirmar: &str, pronto: bool) -> (bool, bool) {
     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -160,10 +169,11 @@ pub enum Acao {
 /// Salvar e fechar à direita; remover, quando dá, à esquerda.
 pub fn rodape(ui: &mut Ui, tokens: &Tokens, salvar: &str, pronto: bool, remover: Option<&str>) -> Acao {
     ui.add_space(20.0);
+    let enter = enter_no_formulario(ui);
     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
         let mut acao = Acao::Nada;
         let sim = ui.add_enabled_ui(pronto, |ui| botao(ui, tokens, Peso::Principal, icones::SALVAR, salvar)).inner;
-        if sim.clicked() {
+        if sim.clicked() || (pronto && enter) {
             acao = Acao::Salvar;
         }
         let fechar = botao(ui, tokens, Peso::Comum, icones::FECHAR, "Fechar");

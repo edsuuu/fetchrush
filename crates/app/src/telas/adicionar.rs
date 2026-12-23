@@ -93,7 +93,7 @@ impl Adicionar {
         let varios = quantos > 1;
         // Enquanto se digita o primeiro, o endereço pela metade não é acusado.
         let problemas = if varios || self.tentou { problemas(&self.enderecos) } else { Vec::new() };
-        let (endereco, fila) = dialogo::corpo(ui, |ui| {
+        let fila = dialogo::corpo(ui, |ui| {
             rotulo(ui, tokens, "Endereço");
             let endereco = self.campo(ui, tokens, &problemas);
             if !self.focou {
@@ -130,7 +130,7 @@ impl Adicionar {
                 }
             });
             ui.add_space(14.0);
-            (endereco, self.fila_escolhida(ui, tokens, filas, varios))
+            self.fila_escolhida(ui, tokens, filas, varios)
         });
         ui.add_space(20.0);
         let pronto = !self.esperando && quantos > 0 && problemas.is_empty();
@@ -139,9 +139,7 @@ impl Adicionar {
             0 | 1 => "Adicionar".to_owned(),
             _ => format!("Adicionar {quantos} downloads"),
         };
-        // Enter nos campos confirma, como em qualquer formulário.
-        let enter = ui.input(|entrada| entrada.key_pressed(Key::Enter) && !entrada.modifiers.shift)
-            && (endereco.has_focus() || endereco.lost_focus() || ui.memory(|memoria| memoria.focused().is_none()));
+        let enter = dialogo::enter_no_formulario(ui);
         let (confirmou, cancelou) = dialogo::botoes(ui, tokens, icones::ADICIONAR, &texto, pronto);
         if pronto && (confirmou || enter) {
             self.tentou = true;

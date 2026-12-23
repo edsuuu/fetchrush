@@ -105,10 +105,10 @@ impl Formulario {
                 dialogo::resultado(ui, tokens, recusa);
             }
             ui.add_space(20.0);
+            // Antes dos botões, que podem receber o foco neste mesmo quadro.
+            let enter = dialogo::enter_no_formulario(ui);
             let (salvar, cancelar) = dialogo::botoes(ui, tokens, icones::SALVAR, "Salvar", !self.esperando);
-            let enter =
-                ui.input(|entrada| entrada.key_pressed(Key::Enter)) && ui.memory(|memoria| memoria.focused().is_none());
-            if salvar || enter {
+            if salvar || (enter && !self.esperando) {
                 match self.montar() {
                     Ok(ajustes) => {
                         self.recusa = None;

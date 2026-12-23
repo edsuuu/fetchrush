@@ -131,6 +131,54 @@ fn horario_salvo_pela_tela_liga_a_fila_parada() {
     assert_eq!(agenda.parada.unwrap().to_string(), "23:59:00");
 }
 
+/// Com o motor real, "Só num dia" no passado desligava a fila e sumia, com "Fila salva." na tela.
+#[test]
+fn horario_de_um_dia_que_ja_passou_e_recusado_e_a_fila_segue() {
+    let (_raiz, dados, _) = pastas();
+    let mut janela = abrir(&dados);
+    apertar(&mut janela, "Filas e agenda");
+    apertar(&mut janela, "Ligar e desligar por horário");
+    escrever(&mut janela, "Início", "03:00");
+    escrever(&mut janela, "Parada", "06:00");
+    apertar(&mut janela, "Só num dia");
+    escrever(&mut janela, "Dia", "01/01/2020");
+    apertar(&mut janela, "Salvar fila");
+    esperar(&mut janela, "a recusa", |janela| diz(janela, "Esse horário já passou"));
+    let fila = &retrato(&janela).estado.filas[0];
+    assert!(fila.ligada && fila.agenda.is_none(), "{fila:?}");
+}
+
+#[test]
+fn enter_num_campo_salva_e_nunca_descarta() {
+    let (_raiz, dados, _) = pastas();
+    let mut janela = abrir(&dados);
+
+    apertar(&mut janela, "Ajustes");
+    escrever(&mut janela, "Conexões por download", "99");
+    tecla(&mut janela, Key::Enter);
+    tecla(&mut janela, Key::Enter);
+    assert!(diz(&janela, "1 a 16"), "o segundo Enter não pode fechar o que não foi salvo");
+    escrever(&mut janela, "Conexões por download", "4");
+    tecla(&mut janela, Key::Enter);
+    esperar(&mut janela, "salvar e fechar", |janela| !diz(janela, "Pasta padrão"));
+    assert_eq!(retrato(&janela).estado.ajustes.conexoes, 4);
+
+    apertar(&mut janela, "Filas e agenda");
+    escrever(&mut janela, "Downloads ao mesmo tempo", "5");
+    tecla(&mut janela, Key::Enter);
+    esperar(&mut janela, "salvar a fila", |janela| diz(janela, "Fila salva."));
+    assert_eq!(retrato(&janela).estado.filas[0].simultaneos, 5);
+    tecla(&mut janela, Key::Escape);
+
+    apertar(&mut janela, "Categorias");
+    apertar(&mut janela, "Nova categoria");
+    escrever(&mut janela, "Nome", "Mapas");
+    escrever(&mut janela, "Extensões", "gpx");
+    tecla(&mut janela, Key::Enter);
+    esperar(&mut janela, "salvar a categoria", |janela| diz(janela, "Categoria salva."));
+    assert!(retrato(&janela).estado.categorias.iter().any(|categoria| categoria.nome == "Mapas"));
+}
+
 /// Critério 17.
 #[test]
 fn zip_vai_para_compactados_categoria_nova_funciona_e_nome_malicioso_fica_dentro() {

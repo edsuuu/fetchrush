@@ -153,6 +153,8 @@ pub fn entrada_de(
         .text_color(tokens.texto)
         .hint_text(RichText::new(dica).font(tema::corpo()).color(tokens.texto_2))
         .align(Align2::LEFT_CENTER)
+        // Enter confirma o formulário: o campo não solta o foco, para o rodapé não o levar.
+        .return_key(None)
         .min_size(miolo.size())
         .desired_width(miolo.width());
     // Num filho, para o cursor de quem chamou não parar na borda de dentro do campo.
