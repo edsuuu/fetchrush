@@ -193,8 +193,14 @@ pub fn rodape(ui: &mut Ui, tokens: &Tokens, salvar: &str, pronto: bool, remover:
     .inner
 }
 
-/// Põe o teclado dentro do diálogo. Quem quer outro começo foca antes dos botões.
+/// Põe o teclado dentro do diálogo, só na abertura. Quem quer outro começo foca antes dos botões.
+/// Depois, um clique pode deixar o foco vazio, e o Tab volta para dentro sozinho. Trazer o foco de
+/// volta para cá faria o Enter seguinte descartar o formulário.
 fn focar_ao_abrir(ui: &Ui, id: Id) {
+    // O egui guarda aqui o diálogo do quadro anterior: sem nenhum, este é o primeiro quadro.
+    if ui.memory(|memoria| memoria.top_modal_layer()).is_some() {
+        return;
+    }
     let foco = ui.memory(|memoria| memoria.focused());
     let dentro =
         foco.and_then(|foco| ui.ctx().read_response(foco)).is_some_and(|resposta| resposta.layer_id == ui.layer_id());

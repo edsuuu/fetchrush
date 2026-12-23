@@ -207,3 +207,4 @@ Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
 | Fora da lista de arquivos da T7 | `ponte.rs`, `janela.rs`, `telas/{mod,dialogo}.rs`, `icones.rs`, `.gitignore` (sobras da comparação de imagens) e, no motor, `lib.rs` e `sonda.rs` (a regra do endereço) |
 | Enter nos diálogos | O campo de uma linha não solta o foco no Enter, e uma só regra (`enter_no_formulario`) confirma adicionar, ajustes, filas e categorias. Com o foco num botão, Enter aperta o botão |
 | Salvar uma fila | A agenda só volta a valer do começo quando ela muda. "Só num dia" com a janela já encerrada é recusada pelo serviço, para não parar a fila e sumir |
+| Foco nos diálogos | Vai para "Cancelar" ou "Fechar" só na abertura. Depois de um clique, o foco fica vazio e o Enter confirma o formulário; o Tab recomeça do primeiro controle do diálogo e não sai dele. Em "Remover da lista?", o Enter sem foco não faz nada |

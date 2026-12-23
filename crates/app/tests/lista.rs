@@ -265,6 +265,18 @@ fn todas_as_acoes_saem_so_com_tab_e_espaco() {
     assert_eq!(pedidos(&mut janela), [Pedido::Remover { ids: vec![1], apagar_parcial: true }]);
 }
 
+/// Nos formulários o Enter sem foco confirma. Aqui não: remover só pelo botão.
+#[test]
+fn enter_depois_de_um_clique_nao_remove() {
+    let mut janela = sessao_aberta();
+    tecla(&mut janela, Key::Delete);
+    janela.get_by_label_contains("Apagar também").click();
+    janela.run();
+    tecla(&mut janela, Key::Enter);
+    assert!(pedidos(&mut janela).is_empty());
+    janela.get_by_label("Cancelar");
+}
+
 #[test]
 fn delete_nao_apaga_o_parcial_sem_pedir_e_esc_desiste() {
     let mut janela = sessao_aberta();

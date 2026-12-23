@@ -9,7 +9,7 @@ use eframe::egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use puxa_app::ponte::EstadoDaApi;
 use puxa_falhas::{Modo, Servidor, escutar_na_faixa, gerar};
-use puxa_motor::dominio::estado::{Download, Situacao};
+use puxa_motor::dominio::estado::{Download, Situacao, Tema};
 use puxa_motor::{Servico, Tempos};
 use real::{Aberta, abrir, abrir_com, apertar, colar, downloads, escrever, esperar, pastas, quadro, retrato, tecla};
 
@@ -177,6 +177,82 @@ fn enter_num_campo_salva_e_nunca_descarta() {
     tecla(&mut janela, Key::Enter);
     esperar(&mut janela, "salvar a categoria", |janela| diz(janela, "Categoria salva."));
     assert!(retrato(&janela).estado.categorias.iter().any(|categoria| categoria.nome == "Mapas"));
+}
+
+/// O clique tira o foco do campo. O Enter seguinte confirma, e nunca aperta o botão que descarta.
+#[test]
+fn enter_depois_de_um_clique_confirma_e_nunca_descarta() {
+    let servidor = Servidor::na_faixa();
+    let endereco = publicar(&servidor, 1, 64 << 10, None).remove(0);
+    let (_raiz, dados, destino) = pastas();
+    let mut janela = abrir(&dados);
+    pasta_padrao(&mut janela, &destino);
+
+    colar(&mut janela, endereco);
+    apertar(&mut janela, "Esperar a vez na fila Principal");
+    tecla(&mut janela, Key::Enter);
+    esperar(&mut janela, "o download entrar", |janela| downloads(janela).len() == 1);
+    esperar(&mut janela, "o formulário fechar", |janela| janela.query_by_label("Cancelar").is_none());
+
+    apertar(&mut janela, "Ajustes");
+    escrever(&mut janela, "Conexões por download", "4");
+    apertar(&mut janela, "Claro");
+    tecla(&mut janela, Key::Enter);
+    esperar(&mut janela, "salvar e fechar", |janela| !diz(janela, "Pasta padrão"));
+    let ajustes = retrato(&janela).estado.ajustes.clone();
+    assert_eq!((ajustes.conexoes, ajustes.tema), (4, Tema::Claro));
+
+    // Num texto, onde não há o que apertar.
+    apertar(&mut janela, "Ajustes");
+    escrever(&mut janela, "Conexões por download", "6");
+    janela.get_by_label_contains("Vale para a soma de todos").click();
+    janela.run_steps(3);
+    tecla(&mut janela, Key::Enter);
+    esperar(&mut janela, "salvar e fechar", |janela| !diz(janela, "Pasta padrão"));
+    assert_eq!(retrato(&janela).estado.ajustes.conexoes, 6);
+
+    apertar(&mut janela, "Filas e agenda");
+    escrever(&mut janela, "Downloads ao mesmo tempo", "5");
+    apertar(&mut janela, "Ligar e desligar por horário");
+    tecla(&mut janela, Key::Enter);
+    assert!(diz(&janela, "Início: escreva a hora"), "falta a hora, e o formulário continua aberto");
+    escrever(&mut janela, "Início", "03:00");
+    apertar(&mut janela, "Todo dia");
+    tecla(&mut janela, Key::Enter);
+    esperar(&mut janela, "salvar a fila", |janela| diz(janela, "Fila salva."));
+    let fila = retrato(&janela).estado.filas[0].clone();
+    assert!(fila.simultaneos == 5 && fila.agenda.is_some(), "{fila:?}");
+
+    // O botão se desliga enquanto salva e perde o foco: o segundo Enter também não fecha.
+    escrever(&mut janela, "Início", "04:00");
+    tab_ate(&mut janela, "Salvar fila");
+    tecla(&mut janela, Key::Enter);
+    esperar(&mut janela, "salvar a fila", |janela| diz(janela, "Fila salva."));
+    tecla(&mut janela, Key::Enter);
+    assert!(diz(&janela, "Downloads ao mesmo tempo"), "o diálogo continua aberto");
+}
+
+/// Sem foco depois do clique, o Tab entra no diálogo e não sai dele, nos dois sentidos.
+#[test]
+fn depois_de_um_clique_o_tab_continua_preso_no_dialogo() {
+    let (_raiz, dados, _) = pastas();
+    let mut janela = abrir(&dados);
+    for (dialogo, controle) in [("Ajustes", "Claro"), ("Filas e agenda", "Ligar e desligar por horário")] {
+        for sentido in [Modifiers::NONE, Modifiers::SHIFT] {
+            apertar(&mut janela, dialogo);
+            apertar(&mut janela, controle);
+            let mut visitados = Vec::new();
+            for _ in 0..30 {
+                janela.key_press_modifiers(sentido, Key::Tab);
+                janela.run_steps(3);
+                visitados.push(focado(&janela));
+            }
+            let fora = ["Adicionar", "Filas e agenda", "Categorias", "Ajustes", ""];
+            assert!(!visitados.iter().any(|nome| fora.contains(&nome.as_str())), "{dialogo}: {visitados:?}");
+            assert!(visitados.iter().any(|nome| nome == controle), "{dialogo}: {visitados:?}");
+            tecla(&mut janela, Key::Escape);
+        }
+    }
 }
 
 /// Critério 17.
