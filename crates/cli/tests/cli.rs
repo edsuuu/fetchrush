@@ -190,9 +190,14 @@ fn criterio_39_com_a_trava_ocupada_todo_comando_sai_com_codigo_3() {
         let fim = cena.puxa(comando);
 
         assert_eq!(fim.status.code(), Some(3), "{comando:?}");
+        // Um `baixar` não tem API: `adicionar` e `lista` não têm a quem pedir.
+        let saida = match comando[0] {
+            "adicionar" | "lista" => "feche a outra instância ou espere ela terminar",
+            _ => "use `puxa adicionar <URL>` ou feche a outra instância",
+        };
         assert_eq!(
             texto(&fim.stderr),
-            "erro: o Puxa já está aberto nesta pasta de dados; feche a outra instância ou espere ela terminar\n",
+            format!("erro: o Puxa já está aberto nesta pasta de dados; {saida}\n"),
             "{comando:?}"
         );
         assert_eq!(texto(&fim.stdout), "", "{comando:?}");
@@ -225,7 +230,7 @@ fn criterio_24_ctrl_c_no_servir_deixa_na_fila_com_o_progresso() {
     let cena = Cena::nova();
     publicar("/c24-servir/a.bin", 8 * MIB, 128 * KIB);
     assert!(cena.puxa(&["adicionar", &SERVIDOR.url("/c24-servir/a.bin"), "-o", "destino"]).status.success());
-    let processo = cena.iniciar(&["servir"]);
+    let processo = cena.iniciar(&["servir", "--sem-api"]);
     esperar_ate(|| cena.garantidos(1) > 0);
 
     let interrompido = interromper(processo);
@@ -356,7 +361,7 @@ fn criterio_24_adicionar_remover_servir_e_lista() {
     assert!(lista.iter().all(|download| download["situacao"]["tipo"] == "na_fila" && download["fila"] == "Principal"));
     assert!(cena.puxa(&["remover", "2"]).status.success());
 
-    let servido = cena.puxa(&["servir", "--ate-concluir"]);
+    let servido = cena.puxa(&["servir", "--sem-api", "--ate-concluir"]);
 
     assert!(servido.status.success(), "{}", texto(&servido.stderr));
     let caminho = cena.destino().join("a.bin");
@@ -409,7 +414,7 @@ fn erro_sai_com_codigo_1_em_uma_linha_e_os_outros_enderecos_seguem() {
     uma_linha(&["remover", "99"], "erro: não há download 99");
     uma_linha(&["adicionar", &ok, "--fila", "Nenhuma"], "erro: não há fila chamada Nenhuma");
     assert!(cena.puxa(&["adicionar", &ruim, "-o", "destino"]).status.success());
-    uma_linha(&["servir", "--ate-concluir"], "erro: download 3: o servidor respondeu com o código 404");
+    uma_linha(&["servir", "--sem-api", "--ate-concluir"], "erro: download 3: o servidor respondeu com o código 404");
 }
 
 #[test]
@@ -455,7 +460,7 @@ fn quem_le_fechar_o_cano_nao_derruba_o_download() {
     assert!(cena.puxa(&["adicionar", &ruim, &a, &b, "-o", "destino"]).status.success());
 
     // Um conclui e outro falha enquanto o maior ainda anda: cada um tenta escrever num cano fechado.
-    assert_eq!(cena.puxa_sem_leitor(&["servir", "--ate-concluir"]).code(), Some(1));
+    assert_eq!(cena.puxa_sem_leitor(&["servir", "--sem-api", "--ate-concluir"]).code(), Some(1));
 
     let situacoes: Vec<_> = cena.lista().iter().map(|download| download["situacao"]["tipo"].clone()).collect();
     assert_eq!(situacoes, ["erro", "concluido", "concluido"]);

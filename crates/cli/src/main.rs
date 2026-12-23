@@ -3,14 +3,16 @@
 // `println!` derruba o processo quando quem lê fecha o cano: use `escrever` e `avisar`.
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
+mod remoto;
 mod servir;
 
 use std::error::Error as _;
 use std::io::{IsTerminal, Write, stderr, stdout};
 use std::num::NonZeroU64;
-use std::path::{PathBuf, absolute};
+use std::path::{Path, PathBuf, absolute};
 use std::pin::pin;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use clap::error::{ContextKind, ErrorKind};
@@ -76,8 +78,14 @@ enum Comando {
         #[arg(long)]
         apagar_parcial: bool,
     },
-    /// Baixa o que está nas filas, obedecendo à agenda.
+    /// Baixa o que está nas filas, obedecendo à agenda, e atende a API local.
     Servir {
+        /// Porta da API local. Sem isto, a dos ajustes, que nasce em 4260.
+        #[arg(long, value_parser = ler_porta, conflicts_with = "sem_api")]
+        porta: Option<u16>,
+        /// Não abre a API local.
+        #[arg(long)]
+        sem_api: bool,
         /// Sai quando não houver mais o que baixar.
         #[arg(long)]
         ate_concluir: bool,
@@ -90,6 +98,10 @@ fn ler_url(texto: &str) -> Result<Url, String> {
 
 fn ler_id(texto: &str) -> Result<u64, String> {
     texto.parse().map_err(|_| "use o número que aparece no `puxa lista`".to_owned())
+}
+
+fn ler_porta(texto: &str) -> Result<u16, String> {
+    texto.parse().ok().filter(|porta| *porta > 0).ok_or_else(|| "use de 1 a 65535".to_owned())
 }
 
 fn ler_conexoes(texto: &str) -> Result<usize, String> {
@@ -159,7 +171,10 @@ fn motivo(erro: &clap::Error) -> String {
 /// A trava vem antes de tudo: com outra instância aberta, nenhum comando mexe na pasta de dados.
 async fn executar(comando: Comando) -> Result<ExitCode, Erro> {
     let dados = puxa_motor::pasta_de_dados().ok_or_else(|| std::io::Error::other("defina PUXA_DIR"))?;
-    let servico = Servico::abrir(&dados, Tempos::default())?;
+    let servico = match Servico::abrir(&dados, Tempos::default()) {
+        Err(Erro::Ocupado) => return com_a_pasta_ocupada(comando, &dados).await,
+        aberto => aberto?,
+    };
     match comando {
         Comando::Baixar { urls, pasta, conexoes, limite, ca, json } => {
             if limite.is_some() {
@@ -183,23 +198,40 @@ async fn executar(comando: Comando) -> Result<ExitCode, Erro> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Comando::Lista { json } => {
-            let downloads = servico.foto().downloads;
-            if json {
-                escrever(&serde_json::to_string(&downloads).map_err(std::io::Error::from)?);
-            } else if downloads.is_empty() {
-                escrever("nenhum download");
-            } else {
-                downloads.iter().for_each(|download| escrever(&linha(download)));
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        Comando::Lista { json } => mostrar_lista(&servico.foto().downloads, json),
         Comando::Remover { id, apagar_parcial } => {
             servico.remover(id, apagar_parcial)?;
             Ok(ExitCode::SUCCESS)
         }
-        Comando::Servir { ate_concluir } => servir::servir(&servico, ate_concluir).await,
+        Comando::Servir { porta, sem_api, ate_concluir } => {
+            let porta = (!sem_api).then(|| porta.unwrap_or(servico.foto().ajustes.porta));
+            servir::servir(Arc::new(servico), porta, ate_concluir).await
+        }
     }
+}
+
+/// Ninguém espera e ninguém escreve: `adicionar` e `lista` pedem a quem está com a pasta.
+async fn com_a_pasta_ocupada(comando: Comando, dados: &Path) -> Result<ExitCode, Erro> {
+    match comando {
+        Comando::Adicionar { urls, fila, pasta } => remoto::adicionar(dados, &urls, &fila, pasta).await,
+        Comando::Lista { json } => remoto::lista(dados, json).await,
+        Comando::Baixar { .. } | Comando::Remover { .. } | Comando::Servir { .. } => {
+            let motivo = Erro::Ocupado;
+            avisar(&format!("erro: {motivo}; use `puxa adicionar <URL>` ou feche a outra instância"));
+            Ok(ExitCode::from(OCUPADO))
+        }
+    }
+}
+
+fn mostrar_lista(downloads: &[Download], json: bool) -> Result<ExitCode, Erro> {
+    if json {
+        escrever(&serde_json::to_string(downloads).map_err(std::io::Error::from)?);
+    } else if downloads.is_empty() {
+        escrever("nenhum download");
+    } else {
+        downloads.iter().for_each(|download| escrever(&linha(download)));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Um endereço por vez. O que falha não impede os seguintes.
