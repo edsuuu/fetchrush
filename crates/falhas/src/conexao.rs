@@ -44,8 +44,8 @@ async fn ler_pedido(leitura: &mut (impl AsyncRead + Unpin)) -> io::Result<Option
     let Some(alvo) = linhas.next().and_then(|linha| linha.strip_prefix("GET ")?.split(' ').next()) else {
         return Ok(None);
     };
-    let mut pedido =
-        Pedido { caminho: alvo.split('?').next().unwrap_or(alvo).to_owned(), intervalo: None, if_range: None };
+    let caminho = alvo.split('?').next().unwrap_or(alvo).to_owned();
+    let mut pedido = Pedido { caminho, intervalo: None, if_range: None, cookie: false };
     for (nome, valor) in linhas.filter_map(|linha| linha.split_once(':')) {
         let valor = valor.trim();
         if nome.eq_ignore_ascii_case("range") {
@@ -54,6 +54,7 @@ async fn ler_pedido(leitura: &mut (impl AsyncRead + Unpin)) -> io::Result<Option
         if nome.eq_ignore_ascii_case("if-range") {
             pedido.if_range = Some(valor.to_owned());
         }
+        pedido.cookie |= nome.eq_ignore_ascii_case("cookie");
     }
     Ok(Some(pedido))
 }
@@ -79,7 +80,8 @@ impl Rota {
         let mut contagem = travar(&self.contagem);
         let troca = modo.troca.as_ref().filter(|troca| contagem.bytes >= troca.depois_de);
         let recusa = modo.teto.filter(|(teto, _)| contagem.simultaneas >= *teto).map(|(_, status)| status);
-        let resposta = if let Some(status) = modo.status.or(recusa) {
+        let sem_sessao = (modo.exige_cookie && !pedido.cookie).then_some(403);
+        let resposta = if let Some(status) = modo.status.or(recusa).or(sem_sessao) {
             Resposta::vazia(status, None)
         } else if modo.redireciona.is_empty() {
             modo.responder(pedido, troca)

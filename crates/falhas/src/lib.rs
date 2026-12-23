@@ -6,6 +6,8 @@
 mod conexao;
 mod conteudo;
 mod modo;
+#[cfg(feature = "tls")]
+mod tls;
 
 use std::collections::HashMap;
 use std::io;
@@ -14,6 +16,8 @@ use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
+
+use tokio::net::TcpStream;
 
 pub use conteudo::{Sorteio, gerar, sha256};
 pub use modo::{ContentRange, Corpo, Modo, Troca};
@@ -35,6 +39,7 @@ pub fn escutar_na_faixa() -> TcpListener {
 
 /// Atende numa thread própria até o processo acabar: um servidor serve o binário de teste inteiro.
 pub struct Servidor {
+    esquema: &'static str,
     porta: u16,
     rotas: Rotas,
 }
@@ -48,13 +53,25 @@ impl Servidor {
     }
 
     pub fn com(escuta: TcpListener) -> io::Result<Self> {
+        Self::subir("http", escuta, |fluxo, rotas| async move { conexao::atender(fluxo, &rotas).await })
+    }
+
+    /// Cada conexão aceita vai para `atender`, numa tarefa própria.
+    fn subir<F>(
+        esquema: &'static str,
+        escuta: TcpListener,
+        atender: impl Fn(TcpStream, Rotas) -> F + Send + 'static,
+    ) -> io::Result<Self>
+    where
+        F: Future<Output = io::Result<()>> + Send + 'static,
+    {
         let porta = escuta.local_addr()?.port();
         escuta.set_nonblocking(true)?;
         let rotas = Rotas::default();
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
         let atendidas = Arc::clone(&rotas);
-        thread::spawn(move || runtime.block_on(aceitar(escuta, atendidas)));
-        Ok(Self { porta, rotas })
+        thread::spawn(move || runtime.block_on(aceitar(escuta, atendidas, atender)));
+        Ok(Self { esquema, porta, rotas })
     }
 
     pub fn publicar(&self, caminho: &str, modo: Modo) -> Arc<Rota> {
@@ -68,20 +85,22 @@ impl Servidor {
     }
 
     pub fn url(&self, caminho: &str) -> String {
-        format!("http://127.0.0.1:{}{caminho}", self.porta)
+        format!("{}://127.0.0.1:{}{caminho}", self.esquema, self.porta)
     }
 }
 
-async fn aceitar(escuta: TcpListener, rotas: Rotas) -> io::Result<()> {
+async fn aceitar<F>(escuta: TcpListener, rotas: Rotas, atender: impl Fn(TcpStream, Rotas) -> F) -> io::Result<()>
+where
+    F: Future<Output = io::Result<()>> + Send + 'static,
+{
     let escuta = tokio::net::TcpListener::from_std(escuta)?;
     loop {
         let Ok((fluxo, _)) = escuta.accept().await else {
             tokio::time::sleep(Duration::from_millis(50)).await;
             continue;
         };
-        let rotas = Arc::clone(&rotas);
         // Cliente que desiste no meio é rotina aqui: o erro da conexão não interessa a ninguém.
-        tokio::spawn(async move { conexao::atender(fluxo, &rotas).await });
+        tokio::spawn(atender(fluxo, Arc::clone(&rotas)));
     }
 }
 
@@ -133,9 +152,14 @@ impl Rota {
         travar(&self.contagem).pedidos.iter().filter(|pedido| pedido.depois_da_troca).count()
     }
 
+    /// Quantos pedidos receberam este status.
+    pub fn respostas(&self, status: u16) -> usize {
+        travar(&self.contagem).pedidos.iter().filter(|pedido| pedido.status == status).count()
+    }
+
     /// Quantas vezes o arquivo inteiro foi entregue de novo, sem contar a primeira.
     pub fn reinicios(&self) -> usize {
-        travar(&self.contagem).pedidos.iter().filter(|pedido| pedido.status == 200).count().saturating_sub(1)
+        self.respostas(200).saturating_sub(1)
     }
 
     pub fn bytes(&self) -> u64 {

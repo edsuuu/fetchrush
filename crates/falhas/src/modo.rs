@@ -26,6 +26,10 @@ pub struct Modo {
     pub falhas: Option<u64>,
     /// Aceita a conexão e nunca responde.
     pub cala: bool,
+    /// Cabeçalhos a mais em toda resposta com arquivo, como `Content-Encoding: gzip`.
+    pub extras: Vec<String>,
+    /// Responde 403 a quem não manda `Cookie`.
+    pub exige_cookie: bool,
     /// Destinos alternados a cada pedido.
     pub redireciona: Vec<String>,
     /// Responde só isto, sem corpo.
@@ -54,6 +58,8 @@ impl Default for Modo {
             pendura_em: None,
             falhas: None,
             cala: false,
+            extras: Vec::new(),
+            exige_cookie: false,
             redireciona: Vec::new(),
             status: None,
             taxa: None,
@@ -91,6 +97,7 @@ pub(crate) struct Pedido {
     pub caminho: String,
     pub intervalo: Option<(u64, u64)>,
     pub if_range: Option<String>,
+    pub cookie: bool,
 }
 
 pub(crate) struct Resposta {
@@ -110,6 +117,17 @@ impl Resposta {
 }
 
 impl Modo {
+    /// A página de login que alguns servidores devolvem com 200 no lugar do arquivo.
+    pub fn pagina() -> Self {
+        Self {
+            conteudo: Arc::from(&b"<!doctype html><title>Entrar</title>"[..]),
+            etag: None,
+            ignora_range: true,
+            extras: vec!["Content-Type: text/html; charset=utf-8".to_owned()],
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn responder(&self, pedido: &Pedido, trocado: Option<&Troca>) -> Resposta {
         let (conteudo, etag) = trocado.map_or((&self.conteudo, &self.etag), |troca| (&troca.conteudo, &troca.etag));
         let real = conteudo.len() as u64;
@@ -119,6 +137,7 @@ impl Modo {
             [("ETag", etag), ("Last-Modified", &self.ultima_modificacao), ("Date", &self.data)]
                 .into_iter()
                 .filter_map(|(nome, valor)| valor.as_ref().map(|valor| format!("{nome}: {valor}")))
+                .chain(self.extras.iter().cloned())
                 .collect();
 
         let mesma_versao = pedido.if_range.as_ref().is_none_or(|validador| {

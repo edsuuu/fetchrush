@@ -232,3 +232,26 @@ fn pedidos_em_sequencia_nao_contam_como_simultaneos() {
 
     assert_eq!(picos, [1; 16]);
 }
+
+#[test]
+fn pagina_no_lugar_do_arquivo_ignora_o_intervalo() {
+    SERVIDOR.publicar("/pagina.iso", Modo::pagina());
+
+    let resposta = pedir("/pagina.iso", &["Range: bytes=0-0"]);
+
+    assert!(resposta.status == 200 && resposta.tem("Content-Type: text/html; charset=utf-8"));
+    assert!(resposta.corpo.starts_with(b"<!doctype html>"));
+}
+
+#[test]
+fn exige_cookie_e_manda_codificacao_que_ninguem_pediu() {
+    let extras = vec!["Content-Encoding: gzip".to_owned()];
+    let rota = SERVIDOR.publicar("/sessao", Modo { exige_cookie: true, extras, ..arquivo(1000) });
+
+    let sem = pedir("/sessao", &["Accept-Encoding: identity"]);
+    let com = pedir("/sessao", &["Accept-Encoding: identity", "Cookie: sessao=1", "Range: bytes=0-9"]);
+
+    assert!(sem.status == 403 && sem.corpo.is_empty());
+    assert!(com.status == 206 && com.tem("Content-Encoding: gzip") && com.corpo.len() == 10);
+    assert_eq!((rota.respostas(403), rota.respostas(206)), (1, 1));
+}
