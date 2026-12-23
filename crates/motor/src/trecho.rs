@@ -25,6 +25,12 @@ pub(crate) struct Alvo {
 /// O `hyper` começa lendo 8 KiB da rede e, enquanto enche, dobra até uns 400 KiB.
 const BLOCO: RangeInclusive<usize> = 8 * 1024..=408 * 1024;
 
+/// Entre largar uma resposta e pedir o próximo trecho. Quem fecha o socket é outra tarefa do `hyper`,
+/// e sem a pausa o servidor pode ver o pedido novo antes do fechamento e recusar a conexão.
+// ponytail: o `reqwest` não avisa quando o socket fecha. Se o processo ficar mais que isto sem vez,
+// a conexão a mais ainda aparece. A saída é abrir as conexões com `hyper::client::conn`.
+const FECHAR: Duration = Duration::from_millis(50);
+
 /// O trabalho de uma conexão: baixa trechos até não sobrar nenhum que valha a pena.
 pub(crate) async fn trabalhar(
     rede: &Rede,
@@ -32,12 +38,15 @@ pub(crate) async fn trabalhar(
     mapa: &Mutex<Mapa>,
     blocos: &Sender<Bloco>,
 ) -> Result<(), Falha> {
+    let mut pausa = Duration::ZERO;
     loop {
         let proximo = travar(mapa).proximo();
         let Some(indice) = proximo else { return Ok(()) };
+        sleep(pausa).await;
         if !insistir(rede, alvo, mapa, indice, blocos).await? {
             return Ok(());
         }
+        pausa = FECHAR;
     }
 }
 

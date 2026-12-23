@@ -194,6 +194,27 @@ async fn criterio_14_servidor_que_recusa_conexao_extra_segue_com_as_que_funciona
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn criterio_14_dividir_nao_perde_conexao_que_o_servidor_aceita() {
+    let cena = Cena::nova();
+    // O teto é o configurado: uma conexão a mais por um instante já seria recusada e dispensada. Uma
+    // das oito fica muda, e as outras dividem o trecho dela até não valer mais a pena. A primeira falha
+    // vai para a sonda, que com o excedente também passa de 64 KiB.
+    let (origem, rota) = publicar("/c14-dividir/arquivo.bin", 64 * MIB, |modo| {
+        (modo.pendura_em, modo.falhas) = (Some(64 * KIB as u64), Some(2));
+        modo.teto = Some((8, 429));
+        modo.entrega_a_mais = 4 * MIB as u64;
+    });
+    let pedido = cena.pedido(&SERVIDOR.url("/c14-dividir/arquivo.bin"));
+    let tempos = Tempos { silencio: Duration::from_secs(2), ..tempos() };
+
+    let concluido = no_prazo(baixar(&pedido, &tempos, &Controle::default())).await.unwrap();
+
+    sha_igual(&concluido.caminho, &origem);
+    assert!(rota.pedidos() > 9, "nada foi dividido: {} pedidos", rota.pedidos());
+    assert_eq!(rota.respostas(429), 0);
+}
+
 #[tokio::test]
 async fn criterio_14_recusa_que_chega_antes_do_primeiro_206_nao_para_o_download() {
     let cena = Cena::nova();
