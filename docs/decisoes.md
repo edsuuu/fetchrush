@@ -113,6 +113,8 @@ Onde a correção adotada difere da sugerida, e por quê:
 | Com fila e sem fila | Sem fila, o download começa na hora: é o `puxa baixar` e o "começar agora" da janela. `adicionar` vai para a fila "Principal", que nasce ligada, com 3 por vez |
 | `puxa baixar` | Cuida só dos endereços pedidos, um por vez. O que está pendente nas filas não começa junto. Um que falha não impede os seguintes, e o código de saída é 1 |
 | Rodar `baixar` de novo | Continua o item de mesmo endereço e pasta que não terminou. Se ele estava numa fila, sai dela |
+| Repetir um `baixar` de vários endereços | Se algum deles parou no meio (Ctrl-C, erro ou morte do processo), o que já está inteiro na pasta não é baixado de novo: só aparece o caminho. Inteiro quer dizer mesmo endereço, mesma pasta e arquivo no lugar com o tamanho registrado; o conteúdo não é conferido. Com nada pendente, é um pedido novo e sai `nome (1).ext`, como com um endereço só. A outra saída, dizer no Ctrl-C quais faltam, não serviria para o lote que falhou nem para quem repete o comando do histórico |
+| Ctrl-C quando o arquivo acabou de ficar pronto | Se era o último, o código é 0, porque não falta nada. Se não era, o seguinte entra na lista como pausado, para a repetição saber que o lote parou ali |
 | `--conexoes` | Sem a opção, vale o número dos ajustes, o mesmo da janela |
 | Argumento errado | Uma linha `erro: ...; veja puxa --help`, código 2. Ajuda e versão saem como o `clap` as escreve, em inglês. No `baixar` e no `adicionar`, um endereço malformado recusa o comando inteiro, antes de qualquer download |
 | Saída fechada por quem lê | A linha de comando não usa `println!` nem `eprintln!` (o `clippy` recusa): o download segue mesmo com `\| head` |

@@ -76,9 +76,9 @@ impl Cena {
         nomes
     }
 
-    /// Bytes que o diário do primeiro download garante.
-    fn garantidos(&self) -> u64 {
-        let Ok(diario) = fs::read(self.dados().join("diarios/1.json")) else { return 0 };
+    /// Bytes que o diário do download garante.
+    fn garantidos(&self, id: u64) -> u64 {
+        let Ok(diario) = fs::read(self.dados().join(format!("diarios/{id}.json"))) else { return 0 };
         let diario: Value = serde_json::from_slice(&diario).unwrap();
         let Some(trechos) = diario["fase"]["baixando_trechos"]["trechos"].as_array() else { return 0 };
         trechos.iter().map(|trecho| trecho["posicao"].as_u64().unwrap() - trecho["inicio"].as_u64().unwrap()).sum()
@@ -174,7 +174,7 @@ fn criterio_39_com_a_trava_ocupada_todo_comando_sai_com_codigo_3() {
     let (_, rota_b) = publicar("/c39/b.bin", KIB, MIB);
     let (a, b) = (SERVIDOR.url("/c39/a.bin"), SERVIDOR.url("/c39/b.bin"));
     let mut lento = cena.iniciar(&["baixar", &a, "-o", "destino"]);
-    esperar_ate(|| cena.garantidos() > 0);
+    esperar_ate(|| cena.garantidos(1) > 0);
     let antes = retrato(&cena.dados());
 
     let comandos: [&[&str]; 7] = [
@@ -226,14 +226,14 @@ fn criterio_24_ctrl_c_no_servir_deixa_na_fila_com_o_progresso() {
     publicar("/c24-servir/a.bin", 8 * MIB, 128 * KIB);
     assert!(cena.puxa(&["adicionar", &SERVIDOR.url("/c24-servir/a.bin"), "-o", "destino"]).status.success());
     let processo = cena.iniciar(&["servir"]);
-    esperar_ate(|| cena.garantidos() > 0);
+    esperar_ate(|| cena.garantidos(1) > 0);
 
     let interrompido = interromper(processo);
 
     assert_eq!(interrompido.status.code(), Some(0), "{}", texto(&interrompido.stderr));
     let lista = cena.lista();
     assert_eq!(lista[0]["situacao"]["tipo"], "na_fila");
-    assert_eq!(lista[0]["baixados"].as_u64(), Some(cena.garantidos()));
+    assert_eq!(lista[0]["baixados"].as_u64(), Some(cena.garantidos(1)));
     assert_eq!(cena.arquivos(), ["a.bin.puxa"]);
 }
 
@@ -244,7 +244,7 @@ fn criterio_24_ctrl_c_pausa_limpo_e_rodar_de_novo_retoma() {
     let (origem, rota) = publicar("/c24/a.bin", 8 * MIB, 128 * KIB);
     let url = SERVIDOR.url("/c24/a.bin");
     let processo = cena.iniciar(&["baixar", &url, "-o", "destino"]);
-    esperar_ate(|| cena.garantidos() > 0);
+    esperar_ate(|| cena.garantidos(1) > 0);
 
     let interrompido = interromper(processo);
 
@@ -253,7 +253,7 @@ fn criterio_24_ctrl_c_pausa_limpo_e_rodar_de_novo_retoma() {
     assert!(mensagens.ends_with("erro: pausado; rode o mesmo comando para continuar\n"), "{mensagens}");
     let lista = cena.lista();
     assert_eq!(lista[0]["situacao"]["tipo"], "pausado");
-    let guardados = cena.garantidos();
+    let guardados = cena.garantidos(1);
     assert_eq!(lista[0]["baixados"].as_u64(), Some(guardados));
 
     let pedidos = rota.intervalos().len();
@@ -264,6 +264,81 @@ fn criterio_24_ctrl_c_pausa_limpo_e_rodar_de_novo_retoma() {
     let pedidos: u64 = rota.intervalos()[pedidos + 1..].iter().map(|(inicio, fim)| fim - inicio + 1).sum();
     assert_eq!(pedidos, 8 * MIB as u64 - guardados);
     assert_eq!(cena.lista().len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn criterio_24_ctrl_c_no_segundo_endereco_e_rodar_de_novo_nao_repete_o_primeiro() {
+    let cena = Cena::nova();
+    let (_, rota_a) = publicar("/c24-lote/a.bin", MIB, 100 * MIB);
+    let (origem_b, _) = publicar("/c24-lote/b.bin", 8 * MIB, 128 * KIB);
+    publicar("/c24-lote/c.bin", KIB, MIB);
+    let [a, b, c] = ["a", "b", "c"].map(|nome| SERVIDOR.url(&format!("/c24-lote/{nome}.bin")));
+    let comando = ["baixar", &a, &b, &c, "-o", "destino"];
+    let processo = cena.iniciar(&comando);
+    esperar_ate(|| cena.garantidos(2) > 0);
+
+    let interrompido = interromper(processo);
+
+    let mensagens = texto(&interrompido.stderr);
+    assert_eq!(interrompido.status.code(), Some(130), "{mensagens}");
+    assert!(mensagens.ends_with("erro: pausado; rode o mesmo comando para continuar\n"), "{mensagens}");
+    let pedidos = rota_a.pedidos();
+
+    let fim = cena.puxa(&comando);
+
+    assert!(fim.status.success(), "{}", texto(&fim.stderr));
+    assert_eq!(cena.arquivos(), ["a.bin", "b.bin", "c.bin"]);
+    assert_eq!(rota_a.pedidos(), pedidos, "o que já estava pronto não volta à rede");
+    assert_eq!(sha256(&fs::read(cena.destino().join("b.bin")).unwrap()), sha256(&origem_b));
+    let mostrados = texto(&fim.stdout);
+    let nomes: Vec<_> = mostrados.lines().map(|linha| Path::new(linha).file_name().unwrap()).collect();
+    assert_eq!(nomes, ["a.bin", "b.bin", "c.bin"]);
+}
+
+/// Entre o arquivo ficar pronto e o `puxa` perceber passa até um quarto de segundo.
+#[cfg(unix)]
+#[test]
+fn criterio_24_ctrl_c_com_o_arquivo_recem_concluido_nao_o_repete() {
+    publicar("/c24-pronto/a.bin", KIB, MIB);
+    publicar("/c24-pronto/b.bin", KIB, MIB);
+    let [a, b] = ["a", "b"].map(|nome| SERVIDOR.url(&format!("/c24-pronto/{nome}.bin")));
+    let interromper_com_a_pronto = |cena: &Cena, comando: &[&str]| {
+        let processo = cena.iniciar(comando);
+        esperar_ate(|| cena.destino().join("a.bin").exists());
+        interromper(processo)
+    };
+
+    let sozinho = Cena::nova();
+    let fim = interromper_com_a_pronto(&sozinho, &["baixar", &a, "-o", "destino"]);
+    assert_eq!(fim.status.code(), Some(0), "não ficou nada para continuar: {}", texto(&fim.stderr));
+
+    let lote = Cena::nova();
+    let comando = ["baixar", &a, &b, "-o", "destino"];
+    let fim = interromper_com_a_pronto(&lote, &comando);
+    assert_eq!(fim.status.code(), Some(130), "{}", texto(&fim.stderr));
+    assert!(lote.puxa(&comando).status.success());
+    assert_eq!(lote.arquivos(), ["a.bin", "b.bin"]);
+}
+
+#[test]
+fn criterio_24_repetir_o_lote_que_falhou_so_baixa_o_que_faltou() {
+    let cena = Cena::nova();
+    let (_, rota_a) = publicar("/c24-falha/a.bin", KIB, MIB);
+    let [a, b] = ["a", "b"].map(|nome| SERVIDOR.url(&format!("/c24-falha/{nome}.bin")));
+    let comando = ["baixar", &a, &b, "-o", "destino"];
+    assert_eq!(cena.puxa(&comando).status.code(), Some(1));
+    publicar("/c24-falha/b.bin", KIB, MIB);
+    let pedidos = rota_a.pedidos();
+
+    assert!(cena.puxa(&comando).status.success());
+
+    assert_eq!(cena.arquivos(), ["a.bin", "b.bin"]);
+    assert_eq!(rota_a.pedidos(), pedidos);
+
+    // Sem nada pendente é um pedido novo, como sempre foi com um endereço só.
+    assert!(cena.puxa(&comando).status.success());
+    assert_eq!(cena.arquivos(), ["a (1).bin", "a.bin", "b (1).bin", "b.bin"]);
 }
 
 #[test]

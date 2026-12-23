@@ -206,6 +206,8 @@ async fn executar(comando: Comando) -> Result<ExitCode, Erro> {
 async fn baixar(servico: &Servico, pedidos: Vec<Novo>, json: bool) -> Result<ExitCode, Erro> {
     let mut sinal = pin!(tokio::signal::ctrl_c());
     let mut codigo = ExitCode::SUCCESS;
+    let mut interrompido = false;
+    servico.continuar_lote(&pedidos);
     for pedido in pedidos {
         let id = match servico.comecar(pedido) {
             Ok(id) => id,
@@ -215,6 +217,10 @@ async fn baixar(servico: &Servico, pedidos: Vec<Novo>, json: bool) -> Result<Exi
                 continue;
             }
         };
+        if interrompido {
+            // Entra na lista para a repetição do comando saber que o lote parou aqui.
+            servico.pausar(id)?;
+        }
         let mut anunciado = false;
         loop {
             servico.passo_de(id)?;
@@ -242,17 +248,21 @@ async fn baixar(servico: &Servico, pedidos: Vec<Novo>, json: bool) -> Result<Exi
                     codigo = ExitCode::FAILURE;
                     break;
                 }
-                _ => {}
-            }
-            tokio::select! {
-                _ = &mut sinal => {
-                    servico.pausar(id)?;
-                    servico.encerrar().await?;
+                _ if interrompido => {
                     if anunciado && stderr().is_terminal() {
                         avisar("");
                     }
                     avisar("erro: pausado; rode o mesmo comando para continuar");
                     return Ok(ExitCode::from(INTERROMPIDO));
+                }
+                _ => {}
+            }
+            tokio::select! {
+                // A volta seguinte olha como ficou: ele pode ter acabado de concluir.
+                _ = &mut sinal => {
+                    servico.pausar(id)?;
+                    servico.encerrar().await?;
+                    interrompido = true;
                 }
                 () = tokio::time::sleep(Duration::from_millis(250)) => {}
             }

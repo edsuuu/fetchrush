@@ -256,6 +256,32 @@ async fn criterio_38_o_que_morreu_ao_finalizar_abre_concluido_sem_usar_a_rede() 
 }
 
 #[tokio::test]
+async fn criterio_24_lote_repetido_so_poupa_o_que_ainda_esta_inteiro_na_pasta() {
+    let cena = Cena::nova();
+    let servico = abrir(&cena);
+    let rotas = ["fica", "some", "muda", "falta"].map(|nome| format!("/lote/{nome}.bin"));
+    rotas.iter().for_each(|rota| drop(publicar(rota, KIB, |_| {})));
+    let lote = rotas.each_ref().map(|rota| Novo { pasta: Some(cena.destino()), ..Novo::da_url(endereco(rota)) });
+    let mut ids: Vec<_> = lote[..3].iter().map(|novo| servico.comecar(novo.clone()).unwrap()).collect();
+    ate(&servico, meio_dia(), concluidos).await;
+    fs::remove_file(cena.destino().join("some.bin")).unwrap();
+    fs::write(cena.destino().join("muda.bin"), "outro").unwrap();
+
+    // Esperar numa fila não é ter parado no meio de um lote.
+    let da_fila = Novo { fila: Some(FILA_PRINCIPAL.to_owned()), ..lote[3].clone() };
+    ids.extend(servico.adicionar(vec![da_fila]).unwrap());
+    servico.continuar_lote(&lote);
+    assert_eq!(servico.comecar(lote[0].clone()).unwrap(), 5);
+    servico.remover(5, true).unwrap();
+
+    assert_eq!(servico.comecar(lote[3].clone()).unwrap(), ids[3]);
+    servico.pausar(ids[3]).unwrap();
+    servico.continuar_lote(&lote);
+
+    assert_eq!(lote.map(|novo| servico.comecar(novo).unwrap()), [ids[0], 6, 7, ids[3]]);
+}
+
+#[tokio::test]
 async fn criterio_39_a_segunda_instancia_nao_abre_nem_escreve() {
     let cena = Cena::nova();
     let dados = cena.raiz.path().join("dados");

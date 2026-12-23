@@ -67,8 +67,9 @@ struct Interior {
     janelas: HashMap<String, Option<NaiveDateTime>>,
     /// Diários de concluídos. Só saem depois que o `estado.json` guardou a conclusão.
     a_apagar: Vec<PathBuf>,
-    /// Os que terminaram de se concluir na abertura.
-    fechados_ao_abrir: Vec<u64>,
+    /// Concluídos que `comecar` devolve, em vez de baixar outra cópia: os que terminaram de se
+    /// concluir na abertura e os de um lote repetido.
+    prontos: Vec<u64>,
     sujo: bool,
     encerrando: bool,
 }
@@ -96,7 +97,7 @@ impl Servico {
             removidos: HashMap::new(),
             janelas: HashMap::new(),
             a_apagar: Vec::new(),
-            fechados_ao_abrir: Vec::new(),
+            prontos: Vec::new(),
             sujo: false,
             encerrando: false,
         };
@@ -157,6 +158,22 @@ impl Servico {
         Ok(ids)
     }
 
+    /// Chamado antes de começar um lote. Se ele repete um que parou no meio, o que já está inteiro
+    /// na pasta não é baixado de novo por `comecar`. Sem nada pendente, é um pedido novo.
+    pub fn continuar_lote(&self, novos: &[Novo]) {
+        let mut interior = self.travar();
+        let Interior { estado, prontos, .. } = &mut *interior;
+        let do_lote = estado.downloads.iter().filter(|download| novos.iter().any(|novo| e_o_mesmo(download, novo)));
+        let (concluidos, pendentes): (Vec<_>, Vec<_>) = do_lote.partition(|download| esta_concluido(download));
+        // O que está numa fila não veio de um lote.
+        let parou_no_meio = pendentes.iter().any(|download| download.fila.is_none())
+            || concluidos.iter().any(|download| prontos.contains(&download.id));
+        if parou_no_meio {
+            let inteiros = concluidos.into_iter().filter(|download| esta_inteiro(download));
+            prontos.extend(inteiros.map(|download| download.id));
+        }
+    }
+
     /// Começar agora, fora de qualquer fila. Se o mesmo endereço já está na lista para a mesma
     /// pasta e não terminou, continua aquele.
     ///
@@ -166,17 +183,15 @@ impl Servico {
     pub fn comecar(&self, novo: Novo) -> Result<u64, Erro> {
         self.alterar(|interior| {
             interior.conferir(&novo)?;
-            let fechados = &interior.fechados_ao_abrir;
-            let mesmo = interior.estado.downloads.iter_mut().find(|download| {
-                let terminou = matches!(download.situacao, Situacao::Concluido { .. });
-                download.url == novo.url.as_str()
-                    && download.pasta == novo.pasta
-                    && (!terminou || fechados.contains(&download.id))
+            let prontos = &interior.prontos;
+            let mesmos = interior.estado.downloads.iter_mut().filter(|download| {
+                e_o_mesmo(download, &novo) && (!esta_concluido(download) || prontos.contains(&download.id))
             });
-            let Some(download) = mesmo else {
+            // O que falta vem antes do que está pronto.
+            let Some(download) = mesmos.min_by_key(|download| esta_concluido(download)) else {
                 return Ok(interior.incluir(&self.dados, Novo { fila: None, ..novo }));
             };
-            if !matches!(download.situacao, Situacao::Concluido { .. }) {
+            if !esta_concluido(download) {
                 download.situacao = Situacao::NaFila;
                 download.fila = None;
                 download.conexoes = novo.conexoes;
@@ -541,7 +556,7 @@ impl Interior {
                     let feito = no_ar.then(|| escritor::retomar_finalizacao(diario.clone(), nome_final, *tamanho));
                     let Some(Ok(Some(final_))) = feito else { continue };
                     concluir(download, final_, *tamanho);
-                    self.fechados_ao_abrir.push(download.id);
+                    self.prontos.push(download.id);
                     self.a_apagar.push(caminho);
                     self.sujo = true;
                 }
@@ -687,6 +702,20 @@ fn concluir(download: &mut Download, caminho: PathBuf, tamanho: u64) {
     download.total = Some(tamanho);
     download.baixados = tamanho;
     download.situacao = Situacao::Concluido { caminho };
+}
+
+fn esta_concluido(download: &Download) -> bool {
+    matches!(download.situacao, Situacao::Concluido { .. })
+}
+
+fn e_o_mesmo(download: &Download, novo: &Novo) -> bool {
+    download.url == novo.url.as_str() && download.pasta == novo.pasta
+}
+
+/// Se o arquivo concluído ainda está onde ficou, com o tamanho que tinha.
+fn esta_inteiro(download: &Download) -> bool {
+    let Situacao::Concluido { caminho } = &download.situacao else { return false };
+    fs::metadata(caminho).is_ok_and(|arquivo| arquivo.is_file() && Some(arquivo.len()) == download.total)
 }
 
 fn recusado(motivo: &str) -> Erro {
