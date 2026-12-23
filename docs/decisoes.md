@@ -150,3 +150,17 @@ Onde a correção adotada difere da sugerida, e por quê:
 | Pausar, retomar ou remover milhares | O serviço grava o `estado.json` uma vez por item. Com milhares selecionados fica lento, sem travar a janela |
 | Medida do quadro | `docs/evidencias/quadro.json` conta eventos, tela e malha na CPU, com 5.000 itens. O desenho na placa de vídeo não entra |
 | `--print` | A janela grava o que ela mesma desenhou, sem capturar a tela do Mac |
+
+## T4: caos, propriedades e medições (23/12/2026)
+
+Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
+
+| Assunto | Decisão e motivo |
+|---|---|
+| 30 sementes | Fixas, para a falha se repetir. A cada cinco, o caso perigoso é montado sem sorteio (arquivo muda sem mudar de tamanho e o servidor ignora `If-Range`): sorteando, ele não aparecia, e o caos passava sem o validador ser comparado. Corpo que acaba no fechamento não é combinado com corte, que ali é o fim do arquivo (limite de `docs/objetivo.md`) |
+| O que é lento | O caos (13 s) e as 20 mortes (cerca de 50 s) são `#[ignore]`. Rodam com `-- --include-ignored`, que o CI também deve usar. A suíte rápida segue perto de 1 min e meio, 33 s deles em `rede.rs` |
+| Critério 7 | A retomada é conferida pelos intervalos: nenhum pedido toca no que o diário garantia. A soma dos pedidos não serve, porque a divisão dinâmica pede o mesmo trecho por duas conexões |
+| Morte gravando o `estado.json` | O processo é morto quando o `.tmp` aparece ou o arquivo muda de tamanho, numa lista de 1.000 itens. Os estados que o sinal raramente acerta (provisório pela metade, janela entre os dois `rename`) são montados no disco |
+| Cada regra é necessária | `python3 bin/regras.py` tira cada regra I1 a I9 numa cópia e grava em `docs/evidencias/regras.json` o teste que falhou. Fica de fora a metade da I1 que pede `sync_data` antes do diário: só queda de energia mostraria, e não foi testada |
+| Medição | 32 MiB, 1 MiB/s por conexão, binários em release. O traço do site é o do próprio download de 8 conexões medido |
+| `rustc` 1.97.1 | Com `async closure` em teste, o compilador caiu (ICE do incremental) depois de editar o motor. Os testes usam `async fn`, e `bin/regras.py` compila sem incremental |
