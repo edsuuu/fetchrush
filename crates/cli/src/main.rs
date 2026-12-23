@@ -1,4 +1,6 @@
-use std::io::{IsTerminal, stderr};
+mod servir;
+
+use std::io::{IsTerminal, Write, stderr, stdout};
 use std::num::NonZeroU64;
 use std::path::{PathBuf, absolute};
 use std::pin::pin;
@@ -6,8 +8,13 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use puxa_motor::diario::Diario;
-use puxa_motor::{CONEXOES, Controle, Erro, Foto, Pedido, Tempos, Url, baixar};
+use puxa_motor::dominio::estado::{Download, FILA_PRINCIPAL, Situacao, Tempos};
+use puxa_motor::{CONEXOES, Erro, Novo, Servico, Url};
+
+/// A pasta de dados está com outra instância.
+const OCUPADO: u8 = 3;
+/// O Ctrl-C chegou antes do fim.
+const INTERROMPIDO: u8 = 130;
 
 /// Baixa arquivos da web em trechos e retoma o que caiu.
 #[derive(Parser)]
@@ -19,21 +26,53 @@ struct Argumentos {
 
 #[derive(Subcommand)]
 enum Comando {
-    /// Baixa um endereço e termina quando o arquivo está pronto. Rodar de novo retoma.
+    /// Baixa agora e termina quando o arquivo está pronto. Rodar de novo retoma.
     Baixar {
-        url: Url,
+        #[arg(required = true)]
+        urls: Vec<Url>,
         /// Pasta onde o arquivo fica.
         #[arg(short = 'o', long, default_value = ".")]
         pasta: PathBuf,
-        /// Conexões simultâneas, de 1 a 16.
-        #[arg(long, default_value_t = 8, value_parser = ler_conexoes)]
-        conexoes: usize,
+        /// Conexões simultâneas, de 1 a 16. Sem isto, vale o dos ajustes.
+        #[arg(long, value_parser = ler_conexoes)]
+        conexoes: Option<usize>,
         /// Bytes por segundo. Aceita k, M e G: 500k, 1,5M.
         #[arg(long, value_parser = ler_limite)]
         limite: Option<NonZeroU64>,
         /// Arquivo PEM com uma autoridade de certificado a mais.
         #[arg(long)]
         ca: Option<PathBuf>,
+        /// Mostra o andamento e os trechos em JSON, um objeto por linha.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Põe na fila, sem baixar. Quem baixa é o `puxa servir` ou o aplicativo.
+    Adicionar {
+        #[arg(required = true)]
+        urls: Vec<Url>,
+        #[arg(long, default_value = FILA_PRINCIPAL)]
+        fila: String,
+        /// Pasta onde o arquivo fica. Sem isto, a pasta padrão, separada por categoria.
+        #[arg(short = 'o', long)]
+        pasta: Option<PathBuf>,
+    },
+    /// Mostra os downloads.
+    Lista {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Tira um download da lista. Arquivo concluído não é apagado.
+    Remover {
+        id: u64,
+        /// Apaga também o arquivo pela metade.
+        #[arg(long)]
+        apagar_parcial: bool,
+    },
+    /// Baixa o que está nas filas, obedecendo à agenda.
+    Servir {
+        /// Sai quando não houver mais o que baixar.
+        #[arg(long)]
+        ate_concluir: bool,
     },
 }
 
@@ -57,80 +96,179 @@ fn ler_limite(texto: &str) -> Result<NonZeroU64, String> {
 fn main() -> ExitCode {
     let comando = Argumentos::parse().comando;
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
-    let resultado = runtime.map_err(Erro::from).and_then(|runtime| runtime.block_on(comando_baixar(comando)));
-    match resultado {
-        Ok(caminho) => {
-            println!("{}", caminho.display());
-            ExitCode::SUCCESS
+    let resultado = runtime.map_err(Erro::from).and_then(|runtime| runtime.block_on(executar(comando)));
+    resultado.unwrap_or_else(|erro| {
+        if matches!(erro, Erro::Ocupado) {
+            eprintln!("erro: {erro}; feche a outra instância ou espere ela terminar");
+            return ExitCode::from(OCUPADO);
         }
-        Err(erro) => {
-            eprintln!("erro: {erro}");
-            ExitCode::FAILURE
+        eprintln!("erro: {erro}");
+        ExitCode::FAILURE
+    })
+}
+
+/// A trava vem antes de tudo: com outra instância aberta, nenhum comando mexe na pasta de dados.
+async fn executar(comando: Comando) -> Result<ExitCode, Erro> {
+    let dados = puxa_motor::pasta_de_dados().ok_or_else(|| std::io::Error::other("defina PUXA_DIR"))?;
+    let servico = Servico::abrir(&dados, Tempos::default())?;
+    match comando {
+        Comando::Baixar { urls, pasta, conexoes, limite, ca, json } => {
+            if limite.is_some() {
+                servico.limitar(limite);
+            }
+            let (pasta, ca) = (absolute(pasta)?, ca.map(absolute).transpose()?);
+            let pedidos = urls.into_iter().map(|url| Novo {
+                pasta: Some(pasta.clone()),
+                conexoes,
+                ca: ca.clone(),
+                ..Novo::da_url(url)
+            });
+            baixar(&servico, pedidos.collect(), json).await
         }
+        Comando::Adicionar { urls, fila, pasta } => {
+            let pasta = pasta.map(absolute).transpose()?;
+            let novo = |url: &Url| Novo { pasta: pasta.clone(), fila: Some(fila.clone()), ..Novo::da_url(url.clone()) };
+            let ids = servico.adicionar(urls.iter().map(novo).collect())?;
+            for (id, url) in ids.into_iter().zip(urls) {
+                escrever(&format!("{id}  {url}"));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Comando::Lista { json } => {
+            let downloads = servico.foto().downloads;
+            if json {
+                escrever(&serde_json::to_string(&downloads).map_err(std::io::Error::from)?);
+            } else if downloads.is_empty() {
+                escrever("nenhum download");
+            } else {
+                downloads.iter().for_each(|download| escrever(&linha(download)));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Comando::Remover { id, apagar_parcial } => {
+            servico.remover(id, apagar_parcial)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Comando::Servir { ate_concluir } => servir::servir(&servico, ate_concluir).await,
     }
 }
 
-async fn comando_baixar(comando: Comando) -> Result<PathBuf, Erro> {
-    let Comando::Baixar { url, pasta, conexoes, limite, ca } = comando;
-    let dados = puxa_motor::pasta_de_dados().ok_or_else(|| std::io::Error::other("defina PUXA_DIR"))?;
-    let pasta = absolute(pasta)?;
-    let diario = Diario::localizar(&dados, &url, &pasta)?;
-    let pedido = Pedido { conexoes, ca, ..Pedido::novo(url, pasta, diario) };
-    let (tempos, controle) = (Tempos::default(), Controle::default());
-    controle.limite().mudar(limite);
-
-    let mut download = pin!(baixar(&pedido, &tempos, &controle));
-    let mut anunciado = false;
-    let resultado = loop {
-        let terminou = tokio::select! {
-            resultado = &mut download => Some(resultado),
-            () = tokio::time::sleep(Duration::from_millis(250)) => None,
+/// Um endereço por vez. O que falha não impede os seguintes.
+async fn baixar(servico: &Servico, pedidos: Vec<Novo>, json: bool) -> Result<ExitCode, Erro> {
+    let mut sinal = pin!(tokio::signal::ctrl_c());
+    let mut codigo = ExitCode::SUCCESS;
+    for pedido in pedidos {
+        let id = match servico.comecar(pedido) {
+            Ok(id) => id,
+            Err(erro) => {
+                eprintln!("erro: {erro}");
+                codigo = ExitCode::FAILURE;
+                continue;
+            }
         };
-        anunciado = mostrar(&controle.foto(), anunciado);
-        if let Some(resultado) = terminou {
-            break resultado;
+        let mut anunciado = false;
+        loop {
+            servico.passo_de(id)?;
+            let download = servico.foto().downloads.into_iter().find(|download| download.id == id);
+            let download = download.ok_or(Erro::Interno("o download sumiu da lista"))?;
+            if json {
+                escrever(&serde_json::to_string(&download).map_err(std::io::Error::from)?);
+            } else {
+                anunciado = mostrar(&download, anunciado);
+            }
+            let terminou = matches!(download.situacao, Situacao::Concluido { .. } | Situacao::Erro { .. });
+            if terminou && anunciado && stderr().is_terminal() {
+                eprintln!();
+            }
+            match download.situacao {
+                Situacao::Concluido { caminho } => {
+                    if !json {
+                        download.avisos.iter().for_each(|aviso| eprintln!("aviso: {aviso}"));
+                        escrever(&caminho.display().to_string());
+                    }
+                    break;
+                }
+                Situacao::Erro { motivo } => {
+                    eprintln!("erro: {motivo}");
+                    codigo = ExitCode::FAILURE;
+                    break;
+                }
+                _ => {}
+            }
+            tokio::select! {
+                _ = &mut sinal => {
+                    servico.pausar(id)?;
+                    servico.encerrar().await?;
+                    if anunciado && stderr().is_terminal() {
+                        eprintln!();
+                    }
+                    eprintln!("erro: pausado; rode o mesmo comando para continuar");
+                    return Ok(ExitCode::from(INTERROMPIDO));
+                }
+                () = tokio::time::sleep(Duration::from_millis(250)) => {}
+            }
         }
-    };
-    if anunciado && stderr().is_terminal() {
-        eprintln!();
     }
-    let concluido = resultado?;
-    for aviso in &concluido.avisos {
-        eprintln!("aviso: {aviso}");
-    }
-    Diario::apagar(&pedido.diario)?;
-    Ok(concluido.caminho)
+    Ok(codigo)
+}
+
+/// Quem lê pode fechar o cano antes do fim (`| head`): isso não derruba o download.
+fn escrever(linha: &str) {
+    let _ = writeln!(stdout(), "{linha}");
 }
 
 /// Diz uma vez como o download começou e, no terminal, atualiza o andamento na mesma linha.
-fn mostrar(foto: &Foto, anunciado: bool) -> bool {
-    let Some(nome) = &foto.nome else {
+fn mostrar(download: &Download, anunciado: bool) -> bool {
+    let conectou = matches!(download.situacao, Situacao::Baixando | Situacao::Concluido { .. });
+    let (Some(nome), Some(retoma), true) = (&download.nome, download.retoma, conectou) else {
         return anunciado;
     };
     if !anunciado {
-        eprintln!("{nome}: {}", como_comecou(foto));
+        eprintln!("{nome}: {}", como_comecou(retoma, download.trechos.len()));
     }
     if stderr().is_terminal() {
-        eprint!("\r\x1b[K{}", andamento(foto));
+        eprint!("\r\x1b[K{}", andamento(download));
     }
     true
 }
 
-fn como_comecou(foto: &Foto) -> String {
-    if !foto.retoma {
+fn como_comecou(retoma: bool, trechos: usize) -> String {
+    if !retoma {
         return "o servidor não retoma; se cair, recomeça do zero".to_owned();
     }
-    format!("{} trechos", foto.trechos.len())
+    format!("{trechos} trechos")
 }
 
-fn andamento(foto: &Foto) -> String {
+/// A porcentagem e o tamanho ou, sem tamanho informado, o que já veio.
+fn andamento(download: &Download) -> String {
     let mib = |bytes: u64| format!("{:.1} MiB", bytes as f64 / 1_048_576.0).replace('.', ",");
-    match foto.total {
+    match download.total {
         Some(total) if total > 0 => {
-            format!("{}% de {}", (foto.baixados as f64 / total as f64 * 100.0) as u32, mib(total))
+            format!("{}% de {}", (download.baixados as f64 / total as f64 * 100.0) as u32, mib(total))
         }
-        _ => mib(foto.baixados),
+        _ => mib(download.baixados),
     }
+}
+
+/// Uma linha da `lista`.
+fn linha(download: &Download) -> String {
+    let situacao = match &download.situacao {
+        Situacao::NaFila => "na fila",
+        Situacao::Conectando => "conectando",
+        Situacao::Baixando => "baixando",
+        Situacao::Pausado => "pausado",
+        Situacao::Concluido { .. } => "concluído",
+        Situacao::Erro { .. } => "erro",
+    };
+    let nome = download.nome.as_deref().unwrap_or(&download.url);
+    let mut linha = format!("{:>3}  {situacao:<10}  {:<18}  {nome}", download.id, andamento(download));
+    if download.retoma == Some(false) {
+        linha.push_str("  (não retoma)");
+    }
+    if let Situacao::Erro { motivo } = &download.situacao {
+        linha.push_str(&format!("  ({motivo})"));
+    }
+    linha
 }
 
 #[cfg(test)]
