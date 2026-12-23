@@ -70,6 +70,7 @@ pub struct Controle {
 #[derive(Default)]
 struct Vista {
     nome: Option<String>,
+    pasta: Option<PathBuf>,
     mapa: Option<Arc<Mutex<Mapa>>>,
     retoma: bool,
     avisos: Vec<Aviso>,
@@ -79,6 +80,8 @@ struct Vista {
 #[derive(Debug, Clone, Default)]
 pub struct Foto {
     pub nome: Option<String>,
+    /// Onde o arquivo está sendo escrito.
+    pub pasta: Option<PathBuf>,
     pub total: Option<u64>,
     pub baixados: u64,
     pub trechos: Vec<Faixa>,
@@ -104,8 +107,13 @@ impl Controle {
 
     pub fn foto(&self) -> Foto {
         let vista = travar(&self.vista);
-        let foto =
-            Foto { nome: vista.nome.clone(), retoma: vista.retoma, avisos: vista.avisos.clone(), ..Foto::default() };
+        let foto = Foto {
+            nome: vista.nome.clone(),
+            pasta: vista.pasta.clone(),
+            retoma: vista.retoma,
+            avisos: vista.avisos.clone(),
+            ..Foto::default()
+        };
         let Some(mapa) = &vista.mapa else { return foto };
         let mapa = travar(mapa);
         Foto { total: mapa.total(), baixados: mapa.baixados(), trechos: mapa.faixas(), ..foto }
@@ -396,6 +404,7 @@ impl Tarefa<'_> {
     fn exibir(&self, diario: &Diario, mapa: &Arc<Mutex<Mapa>>, retoma: bool) {
         *travar(&self.controle.vista) = Vista {
             nome: Some(nome::numerado(&diario.nome, diario.numero)),
+            pasta: Some(diario.pasta.clone()),
             mapa: Some(Arc::clone(mapa)),
             retoma,
             avisos: self.avisos.clone(),

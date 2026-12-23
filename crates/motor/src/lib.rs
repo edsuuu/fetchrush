@@ -6,17 +6,20 @@ pub mod dominio;
 mod download;
 mod escritor;
 mod limite;
+pub mod servico;
 mod sonda;
 mod trecho;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+pub use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 pub use dominio::estado::{Aviso, Categoria, Erro, Tempos};
 pub use dominio::trechos::Faixa;
 pub use download::{CONEXOES, Concluido, Controle, Foto, Pedido, baixar};
 pub use limite::Limite;
 pub use reqwest::Url;
+pub use servico::{Novo, Servico};
 
 /// `PUXA_DIR`, ou a pasta de dados do sistema para o Puxa. `None` se o sistema não diz qual é.
 pub fn pasta_de_dados() -> Option<PathBuf> {

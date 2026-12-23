@@ -20,6 +20,8 @@ use crate::limite::{Limite, Reserva};
 
 const REDIRECIONAMENTOS: usize = 10;
 
+const TETO_DO_ENDERECO: usize = 8 * 1024;
+
 /// Por que uma conexão não serviu.
 #[derive(Debug)]
 pub(crate) enum Falha {
@@ -119,6 +121,9 @@ impl Rede {
 pub(crate) fn endereco_recusado(url: &Url) -> Option<&'static str> {
     if !["http", "https"].contains(&url.scheme()) {
         return Some("só http e https");
+    }
+    if url.as_str().len() > TETO_DO_ENDERECO {
+        return Some("endereço com mais de 8 KiB");
     }
     let tem_senha = !url.username().is_empty() || url.password().is_some();
     tem_senha.then_some("usuário e senha no endereço não são aceitos")
