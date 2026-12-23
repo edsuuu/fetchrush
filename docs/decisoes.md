@@ -104,3 +104,24 @@ Onde a correção adotada difere da sugerida, e por quê:
 | Largar uma resposta no meio | A conexão espera 50 ms antes de pedir o próximo trecho. Quem fecha o socket é outra tarefa do `hyper`, e sem a pausa o servidor via uma conexão a mais: o teste falhou em 5 de 40 execuções isoladas e em 11 de 175 com sete cópias ao mesmo tempo. Com um servidor que aceita só as 8 configuradas, houve um 429 em 10 de 40 downloads, e cada um dispensa uma conexão. Com 10, 20 ou 50 ms, 0 de 175 (carga do Mac entre 14 e 25). Ficou 50 ms, pela folga. A pausa não é garantia: o `reqwest` não avisa quando o socket fecha. A garantia exigiria abrir as conexões direto pelo `hyper`, com TLS e certificados por conta do Puxa |
 | `Modo::extras` no `puxa-falhas` | Uma lista de cabeçalhos a mais cobre `Content-Type`, `Content-Disposition` e `Content-Encoding`, em vez de um campo para cada |
 | Certificado do teste | Vale 30 dias e é feito na hora. O macOS recusa certificado de servidor com mais de 825 dias, e o padrão do `rcgen` passa disso |
+
+## T3: serviço e linha de comando (23/12/2026)
+
+| Assunto | Decisão e motivo |
+|---|---|
+| Quem faz o serviço andar | Quem o usa chama `passo` (ou `passo_em`, com a hora) a cada fração de segundo. Sem tarefa de fundo, o teste da agenda passa o relógio que quiser e não há duas fontes de hora |
+| Com fila e sem fila | Sem fila, o download começa na hora: é o `puxa baixar` e o "começar agora" da janela. `adicionar` vai para a fila "Principal", que nasce ligada, com 3 por vez |
+| `puxa baixar` | Cuida só dos endereços pedidos, um por vez. O que está pendente nas filas não começa junto. Um que falha não impede os seguintes, e o código de saída é 1 |
+| Rodar `baixar` de novo | Continua o item de mesmo endereço e pasta que não terminou. Se ele estava numa fila, sai dela |
+| `--conexoes` | Sem a opção, vale o número dos ajustes, o mesmo da janela |
+| Mensagem com a trava ocupada | Igual para todos os comandos e sem sugerir `puxa adicionar`, que enquanto não há API também sai com código 3. A sugestão entra com a API (T6) |
+| Ctrl-C | No `baixar`, o download fica "pausado" e o código é 130. No `servir`, o que estava andando fica "na fila", volta sozinho na próxima abertura e o código é 0; com `--ate-concluir`, 130. `SIGTERM` não é tratado: mata o processo e o diário retoma |
+| Agenda | Só age quando a janela muda, para não desfazer o que a pessoa ligou ou parou à mão. Ao abrir: dentro da janela liga; fora, com hora de parada, desliga. Sem parada, a janela vai até o fim do dia. A de data única é apagada depois de passar |
+| Morte ao finalizar | Concluída na abertura do serviço, sem esperar a fila. Por isso o `lista` também pode gravar |
+| `estado.json` ilegível | Renomeado para `estado.json.corrompido` (depois `.1`, `.2`) e usado o `.bak`. Formato mais novo que o do programa é recusado sem tocar no arquivo |
+| `remover` sem `--apagar-parcial` | O `.puxa` fica na pasta, mas o diário sai: ele não retoma mais |
+| Remover uma fila | Os downloads vão para a "Principal". Os de uma fila parada chegam pausados, para não começarem sozinhos |
+| Ajustes | Já guardam tema, reduzir movimento e porta da API, para a janela e a API não mexerem no formato |
+| Velocidade e tempo restante | Não estão na foto do serviço: a janela calcula pelo avanço de `baixados` |
+| `Cargo.lock` | O `chrono` ganhou a feature `serde`, para guardar a agenda. Nenhum pacote novo |
+| Fora da lista de arquivos da T3 | `download.rs` passou a informar a pasta real na foto, `sonda.rs` recusa endereço com mais de 8 KiB (a arquitetura pedia e não havia) |
