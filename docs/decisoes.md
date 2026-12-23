@@ -162,6 +162,7 @@ Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
 | Critério 7 | A retomada é conferida pelos intervalos: nenhum pedido toca no que o diário garantia. A soma dos pedidos não serve, porque a divisão dinâmica pede o mesmo trecho por duas conexões |
 | Morte gravando o `estado.json` | O processo é morto quando o `.tmp` aparece ou o arquivo muda de tamanho, numa lista de 1.000 itens. Os estados que o sinal raramente acerta (provisório pela metade, janela entre os dois `rename`) são montados no disco |
 | Cada regra é necessária | `python3 bin/regras.py` tira cada regra I1 a I9 numa cópia e grava em `docs/evidencias/regras.json` o teste que falhou. Fica de fora a metade da I1 que pede `sync_data` antes do diário: só queda de energia mostraria, e não foi testada |
+| `ContentRange::InicioErrado` | Só o início mente; o fim nunca passa do total. Passando, o último trecho era recusado como cabeçalho incoerente, e o teste 06b passava sem a conferência do início em parte das vezes |
 | Medição | 32 MiB, 1 MiB/s por conexão, binários em release. O traço do site é o do próprio download de 8 conexões medido |
 | `rustc` 1.97.1 | Com `async closure` em teste, o compilador caiu (ICE do incremental) depois de editar o motor. Os testes usam `async fn`, e `bin/regras.py` compila sem incremental |
 
@@ -204,3 +205,5 @@ Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
 | Diálogo em janela baixa | O corpo rola e os botões ficam fixos. O formulário só rola sozinho até o campo alcançado por Tab, para não esconder o começo ao abrir |
 | Roteiro em vídeo | 4 quadros por segundo, com legenda que traz o relógio e diz que a interface é renderizada fora da tela. Com o Mac carregado, o vídeo sai mais rápido que o relógio. O prazo de silêncio é de 12 s (no produto, 30 s), para a conexão muda não parar o vídeo |
 | Fora da lista de arquivos da T7 | `ponte.rs`, `janela.rs`, `telas/{mod,dialogo}.rs`, `icones.rs`, `.gitignore` (sobras da comparação de imagens) e, no motor, `lib.rs` e `sonda.rs` (a regra do endereço) |
+| Enter nos diálogos | O campo de uma linha não solta o foco no Enter, e uma só regra (`enter_no_formulario`) confirma adicionar, ajustes, filas e categorias. Com o foco num botão, Enter aperta o botão |
+| Salvar uma fila | A agenda só volta a valer do começo quando ela muda. "Só num dia" com a janela já encerrada é recusada pelo serviço, para não parar a fila e sumir |
