@@ -1,9 +1,19 @@
 use std::fmt;
 use std::io;
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+
+use super::agenda::Agenda;
+use super::trechos::Faixa;
+
+/// Versão do formato de `estado.json`.
+pub const VERSAO: u32 = 1;
+
+/// A fila que sempre existe.
+pub const FILA_PRINCIPAL: &str = "Principal";
 
 /// Por que um download parou. O texto vai para a pessoa como está.
 #[derive(Debug, thiserror::Error)]
@@ -38,6 +48,11 @@ pub enum Erro {
     Disco(#[from] io::Error),
     #[error("pausado")]
     Pausado,
+    #[error("o Puxa já está aberto nesta pasta de dados")]
+    Ocupado,
+    /// Um comando que não dá para cumprir, com o motivo.
+    #[error("{0}")]
+    Recusado(String),
     #[error("defeito do Puxa: {0}")]
     Interno(&'static str),
 }
@@ -86,6 +101,114 @@ impl fmt::Display for Aviso {
             Self::VersaoInstavel => "o servidor não manteve a mesma versão entre os pedidos",
             Self::TamanhoNaoInformado => "o servidor não informou o tamanho",
         })
+    }
+}
+
+/// Onde está um download. `Conectando` e `Baixando` só aparecem na foto de quem está baixando: no
+/// disco ele é `NaFila`, e é assim que volta depois de um fechamento.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Situacao {
+    NaFila,
+    Conectando,
+    Baixando,
+    Pausado,
+    Concluido { caminho: PathBuf },
+    Erro { motivo: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Download {
+    pub id: u64,
+    pub url: String,
+    /// A que a pessoa escolheu. Sem ela, vale a pasta padrão, e as categorias decidem.
+    pub pasta: Option<PathBuf>,
+    /// Onde o arquivo está de fato, depois que o servidor disse o nome dele.
+    pub destino: Option<PathBuf>,
+    pub nome: Option<String>,
+    /// Sem fila, começa na hora.
+    pub fila: Option<String>,
+    pub situacao: Situacao,
+    /// Vazio enquanto o servidor não informar.
+    pub total: Option<u64>,
+    pub baixados: u64,
+    pub trechos: Vec<Faixa>,
+    /// Vazio antes da primeira resposta do servidor.
+    pub retoma: Option<bool>,
+    pub avisos: Vec<Aviso>,
+    /// Sem este número, vale o dos ajustes.
+    pub conexoes: Option<usize>,
+    /// O tamanho que o navegador viu.
+    pub tamanho_esperado: Option<u64>,
+    /// Autoridade de certificado a mais.
+    pub ca: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fila {
+    pub nome: String,
+    pub simultaneos: usize,
+    pub ligada: bool,
+    pub agenda: Option<Agenda>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tema {
+    #[default]
+    Escuro,
+    Claro,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ajustes {
+    pub conexoes: usize,
+    /// Bytes por segundo, somando todos os downloads.
+    pub limite: Option<NonZeroU64>,
+    /// Sem ela, a pasta de downloads do sistema.
+    pub pasta_padrao: Option<PathBuf>,
+    pub tema: Tema,
+    pub reduzir_movimento: bool,
+    /// Da API local.
+    pub porta: u16,
+}
+
+impl Default for Ajustes {
+    fn default() -> Self {
+        Self {
+            conexoes: 8,
+            limite: None,
+            pasta_padrao: None,
+            tema: Tema::default(),
+            reduzir_movimento: false,
+            porta: 4260,
+        }
+    }
+}
+
+/// Tudo o que sobrevive a fechar o programa.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Estado {
+    pub versao: u32,
+    pub proximo_id: u64,
+    pub downloads: Vec<Download>,
+    pub filas: Vec<Fila>,
+    pub categorias: Vec<Categoria>,
+    pub ajustes: Ajustes,
+}
+
+impl Default for Estado {
+    fn default() -> Self {
+        let principal = Fila { nome: FILA_PRINCIPAL.to_owned(), simultaneos: 3, ligada: true, agenda: None };
+        Self {
+            versao: VERSAO,
+            proximo_id: 1,
+            downloads: Vec::new(),
+            filas: vec![principal],
+            categorias: Categoria::padrao(),
+            ajustes: Ajustes::default(),
+        }
     }
 }
 

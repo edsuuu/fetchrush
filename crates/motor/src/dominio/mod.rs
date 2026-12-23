@@ -1,5 +1,6 @@
 //! Regras puras: sem rede, disco nem relógio.
 
+pub mod agenda;
 pub mod estado;
 pub mod limite;
 pub mod nome;
