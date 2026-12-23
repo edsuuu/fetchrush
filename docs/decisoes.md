@@ -184,3 +184,23 @@ Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
 | Clique no ícone | Abre as opções, com o último aviso escrito: a dica do ícone não é lida por todo leitor de tela |
 | Menu de contexto no Chrome de verdade | Não testado: não há como clicar nele sem janela. Coberto pelo `chrome` simulado contra a API real |
 | Fora da lista de arquivos da T6 | `servico.rs` (apagar `api.porta` e dois acessos internos), `dominio/estado.rs` (o prazo da sonda), `crates/cli/src/remoto.rs` (o cliente da API) e `crates/cli/tests/cli.rs` (mensagem nova com a pasta ocupada e `--sem-api`) |
+
+## T7: aplicativo completo (23/12/2026)
+
+| Tema | Decisão |
+| --- | --- |
+| Filas, categorias e ajustes | Diálogos sobre a lista, não telas à parte: a lista continua sendo o centro. Botões na barra (só ícone abaixo de 1000 px); Cmd/Ctrl+vírgula abre os ajustes |
+| Lote colado | O mesmo campo de "Adicionar", um endereço por linha. Enter confirma e Shift+Enter abre linha. Linha inválida fica marcada, com número e motivo, e o botão desliga até corrigir ou apagar |
+| Fila do lote | Vários entram sempre numa fila (a "Principal", se nada for escolhido). "Começar agora" só para um: centenas de downloads juntos abririam centenas de conexões |
+| Colar na lista | Abre o formulário se alguma linha começa com `http://` ou `https://` |
+| Regra do endereço | `endereco_recusado` virou público no motor: a tela aponta a linha com a mesma regra que o motor aplica |
+| Nome da fila | Não muda depois de criada (o motor usa o nome como chave). Nome repetido numa fila nova é recusado na tela, porque `salvar_fila` substituiria a outra |
+| Fila parada | Ícone de pausa e "(parada)" no nome: a cor não é o único sinal |
+| Horário e limite | Texto `HH:MM` e `DD/MM/AAAA`; parada opcional. Limite em KiB/s, vazio é sem limite |
+| Token | A tela mostra só os 4 últimos caracteres e tem "Copiar token": assim ele não sai em imagem, vídeo nem compartilhamento de tela |
+| Porta ocupada | Aviso no rodapé e nos ajustes, e os downloads seguem. O app não insiste sozinho: salvar os ajustes tenta de novo |
+| Segunda instância | A janela diz "O Puxa já está aberto" e tem "Fechar", em vez de sumir sem explicar |
+| API nos testes | `Janela::abrir` ganhou `com_api`: só o `main.rs` abre a porta do produto. Os testes da porta usam 4261 a 4268 |
+| Diálogo em janela baixa | O corpo rola e os botões ficam fixos. O formulário só rola sozinho até o campo alcançado por Tab, para não esconder o começo ao abrir |
+| Roteiro em vídeo | 4 quadros por segundo, com legenda que traz o relógio e diz que a interface é renderizada fora da tela. Com o Mac carregado, o vídeo sai mais rápido que o relógio. O prazo de silêncio é de 12 s (no produto, 30 s), para a conexão muda não parar o vídeo |
+| Fora da lista de arquivos da T7 | `ponte.rs`, `janela.rs`, `telas/{mod,dialogo}.rs`, `icones.rs`, `.gitignore` (sobras da comparação de imagens) e, no motor, `lib.rs` e `sonda.rs` (a regra do endereço) |
