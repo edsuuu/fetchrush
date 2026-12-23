@@ -31,13 +31,8 @@ enum Comando {
 
 fn main() -> ExitCode {
     let Comando::Baixar { url, pasta } = Argumentos::parse().comando;
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build();
-    let resultado = runtime
-        .map_err(Erro::from)
-        .and_then(|runtime| runtime.block_on(comando_baixar(url, &pasta)));
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
+    let resultado = runtime.map_err(Erro::from).and_then(|runtime| runtime.block_on(comando_baixar(url, &pasta)));
     match resultado {
         Ok(caminho) => {
             println!("{}", caminho.display());
@@ -51,16 +46,10 @@ fn main() -> ExitCode {
 }
 
 async fn comando_baixar(url: Url, pasta: &Path) -> Result<PathBuf, Erro> {
-    let dados =
-        puxa_motor::pasta_de_dados().ok_or_else(|| std::io::Error::other("defina PUXA_DIR"))?;
+    let dados = puxa_motor::pasta_de_dados().ok_or_else(|| std::io::Error::other("defina PUXA_DIR"))?;
     let pasta = absolute(pasta)?;
     let diario = Diario::localizar(&dados, &url, &pasta)?;
-    let pedido = Pedido {
-        url,
-        pasta,
-        diario,
-        conexoes: CONEXOES,
-    };
+    let pedido = Pedido { url, pasta, diario, conexoes: CONEXOES };
     let (tempos, controle) = (Tempos::default(), Controle::default());
 
     let mut download = pin!(baixar(&pedido, &tempos, &controle));
@@ -111,11 +100,7 @@ fn andamento(foto: &Foto) -> String {
     let mib = |bytes: u64| format!("{:.1} MiB", bytes as f64 / 1_048_576.0).replace('.', ",");
     match foto.total {
         Some(total) if total > 0 => {
-            format!(
-                "{}% de {}",
-                (foto.baixados as f64 / total as f64 * 100.0) as u32,
-                mib(total)
-            )
+            format!("{}% de {}", (foto.baixados as f64 / total as f64 * 100.0) as u32, mib(total))
         }
         _ => mib(foto.baixados),
     }

@@ -9,9 +9,5 @@ impl eframe::App for Janela {
 }
 
 fn main() -> eframe::Result {
-    eframe::run_native(
-        "Puxa",
-        eframe::NativeOptions::default(),
-        Box::new(|_| Ok(Box::new(Janela))),
-    )
+    eframe::run_native("Puxa", eframe::NativeOptions::default(), Box::new(|_| Ok(Box::new(Janela))))
 }

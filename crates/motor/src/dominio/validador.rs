@@ -90,14 +90,8 @@ impl Intervalo {
         let (intervalo, total) = resto.split_once('/')?;
         let (inicio, fim) = intervalo.split_once('-')?;
         let (inicio, fim) = (inicio.trim().parse().ok()?, fim.trim().parse().ok()?);
-        let total: Option<u64> = if total.trim() == "*" {
-            None
-        } else {
-            Some(total.trim().parse().ok()?)
-        };
-        let coerente = unidade.eq_ignore_ascii_case("bytes")
-            && inicio <= fim
-            && total.is_none_or(|total| fim < total);
+        let total: Option<u64> = if total.trim() == "*" { None } else { Some(total.trim().parse().ok()?) };
+        let coerente = unidade.eq_ignore_ascii_case("bytes") && inicio <= fim && total.is_none_or(|total| fim < total);
         coerente.then_some(Self { inicio, total })
     }
 }
@@ -110,26 +104,16 @@ mod testes {
     const DEPOIS: &str = "Wed, 23 Dec 2026 10:00:01 GMT";
 
     fn etag(valor: &str) -> Cabecalhos<'_> {
-        Cabecalhos {
-            etag: Some(valor),
-            ..Cabecalhos::default()
-        }
+        Cabecalhos { etag: Some(valor), ..Cabecalhos::default() }
     }
 
     fn data(ultima_modificacao: &'static str, data: Option<&'static str>) -> Cabecalhos<'static> {
-        Cabecalhos {
-            ultima_modificacao: Some(ultima_modificacao),
-            data,
-            ..Cabecalhos::default()
-        }
+        Cabecalhos { ultima_modificacao: Some(ultima_modificacao), data, ..Cabecalhos::default() }
     }
 
     #[test]
     fn etag_so_e_forte_com_aspas_e_sem_w() {
-        assert_eq!(
-            Validador::forte(&etag("\"v1\"")),
-            Some(Validador::Etag("\"v1\"".into()))
-        );
+        assert_eq!(Validador::forte(&etag("\"v1\"")), Some(Validador::Etag("\"v1\"".into())));
         for fraco in ["W/\"v1\"", "v1", "\"", ""] {
             assert_eq!(Validador::forte(&etag(fraco)), None, "{fraco}");
         }
@@ -137,10 +121,7 @@ mod testes {
 
     #[test]
     fn last_modified_so_e_forte_com_date_posterior() {
-        assert_eq!(
-            Validador::forte(&data(ANTES, Some(DEPOIS))),
-            Some(Validador::UltimaModificacao(ANTES.into()))
-        );
+        assert_eq!(Validador::forte(&data(ANTES, Some(DEPOIS))), Some(Validador::UltimaModificacao(ANTES.into())));
         assert_eq!(Validador::forte(&data(ANTES, Some(ANTES))), None);
         assert_eq!(Validador::forte(&data(DEPOIS, Some(ANTES))), None);
         assert_eq!(Validador::forte(&data(ANTES, None)), None);
@@ -149,36 +130,20 @@ mod testes {
 
     #[test]
     fn etag_fraco_nao_deixa_o_last_modified_no_lugar() {
-        let cabecalhos = Cabecalhos {
-            etag: Some("W/\"v1\""),
-            ..data(ANTES, Some(DEPOIS))
-        };
+        let cabecalhos = Cabecalhos { etag: Some("W/\"v1\""), ..data(ANTES, Some(DEPOIS)) };
 
         assert_eq!(Validador::forte(&cabecalhos), None);
     }
 
     #[test]
     fn sonda_aceita_trechos_so_com_total_e_validador_forte() {
-        let com = |content_range, valor| Cabecalhos {
-            content_range: Some(content_range),
-            ..etag(valor)
-        };
+        let com = |content_range, valor| Cabecalhos { content_range: Some(content_range), ..etag(valor) };
 
-        assert_eq!(
-            aceita_trechos(&com("bytes 0-0/10", "\"a\"")).map(|(total, _)| total),
-            Some(10)
-        );
+        assert_eq!(aceita_trechos(&com("bytes 0-0/10", "\"a\"")).map(|(total, _)| total), Some(10));
         assert!(aceita_trechos(&com("bytes 0-0/*", "\"a\"")).is_none());
         assert!(aceita_trechos(&com("bytes 0-0/10", "W/\"a\"")).is_none());
         assert!(aceita_trechos(&com("bytes 1-1/10", "\"a\"")).is_none());
-        for torto in [
-            "bytes 0-0/0",
-            "bytes */10",
-            "itens 0-0/10",
-            "bytes 0-0",
-            "bytes 5-2/10",
-            "",
-        ] {
+        for torto in ["bytes 0-0/0", "bytes */10", "itens 0-0/10", "bytes 0-0", "bytes 5-2/10", ""] {
             assert!(aceita_trechos(&com(torto, "\"a\"")).is_none(), "{torto}");
         }
     }
@@ -186,16 +151,7 @@ mod testes {
     #[test]
     fn julga_cada_resposta_antes_do_primeiro_byte() {
         let guardado = Validador::Etag("\"a\"".into());
-        let julgar = |content_range, valor| {
-            guardado.julgar(
-                &Cabecalhos {
-                    content_range,
-                    ..etag(valor)
-                },
-                50,
-                100,
-            )
-        };
+        let julgar = |content_range, valor| guardado.julgar(&Cabecalhos { content_range, ..etag(valor) }, 50, 100);
 
         assert_eq!(julgar(Some("bytes 50-99/100"), "\"a\""), Veredito::Aceita);
         assert_eq!(julgar(Some("bytes 50-79/100"), "\"a\""), Veredito::Aceita);
@@ -205,14 +161,7 @@ mod testes {
         assert_eq!(julgar(Some("bytes 51-99/100"), "\"a\""), Veredito::Recusa);
         assert_eq!(julgar(None, "\"a\""), Veredito::Recusa);
         assert_eq!(
-            guardado.julgar(
-                &Cabecalhos {
-                    content_range: Some("bytes 50-99/100"),
-                    ..Cabecalhos::default()
-                },
-                50,
-                100
-            ),
+            guardado.julgar(&Cabecalhos { content_range: Some("bytes 50-99/100"), ..Cabecalhos::default() }, 50, 100),
             Veredito::Mudou
         );
     }

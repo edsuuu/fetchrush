@@ -70,26 +70,14 @@ impl Controle {
 
     pub fn foto(&self) -> Foto {
         let vista = travar(&self.vista);
-        let foto = Foto {
-            nome: vista.nome.clone(),
-            retoma: vista.retoma,
-            avisos: vista.avisos.clone(),
-            ..Foto::default()
-        };
+        let foto =
+            Foto { nome: vista.nome.clone(), retoma: vista.retoma, avisos: vista.avisos.clone(), ..Foto::default() };
         let Some(mapa) = &vista.mapa else { return foto };
         let mapa = travar(mapa);
-        Foto {
-            total: mapa.total(),
-            baixados: mapa.baixados(),
-            trechos: mapa.faixas(),
-            ..foto
-        }
+        Foto { total: mapa.total(), baixados: mapa.baixados(), trechos: mapa.faixas(), ..foto }
     }
 
-    async fn ate_pausar<T, E: From<Erro>>(
-        &self,
-        trabalho: impl Future<Output = Result<T, E>>,
-    ) -> Result<T, E> {
+    async fn ate_pausar<T, E: From<Erro>>(&self, trabalho: impl Future<Output = Result<T, E>>) -> Result<T, E> {
         let mut pausa = self.pausa.subscribe();
         tokio::select! {
             biased;
@@ -107,24 +95,12 @@ impl Controle {
 /// # Errors
 ///
 /// `Erro::Pausado` depois de `Controle::pausar`. Os outros também mantêm o que já foi baixado.
-pub async fn baixar(
-    pedido: &Pedido,
-    tempos: &Tempos,
-    controle: &Controle,
-) -> Result<Concluido, Erro> {
+pub async fn baixar(pedido: &Pedido, tempos: &Tempos, controle: &Controle) -> Result<Concluido, Erro> {
     if !["http", "https"].contains(&pedido.url.scheme()) {
         return Err(Erro::Endereco("só http e https".to_owned()));
     }
     let rede = Rede::nova(tempos)?;
-    Tarefa {
-        pedido,
-        controle,
-        rede,
-        avisos: Vec::new(),
-        recomecos: 0,
-    }
-    .executar()
-    .await
+    Tarefa { pedido, controle, rede, avisos: Vec::new(), recomecos: 0 }.executar().await
 }
 
 struct Tarefa<'a> {
@@ -161,16 +137,13 @@ impl Tarefa<'_> {
                     if !por_trechos {
                         self.avisar(Aviso::VersaoInstavel);
                     }
-                    let sonda =
-                        insistir(&self.rede, &self.rede.segue, &self.pedido.url, por_trechos);
+                    let sonda = insistir(&self.rede, &self.rede.segue, &self.pedido.url, por_trechos);
                     let sonda = self.controle.ate_pausar(sonda).await?;
                     match sonda.modo {
                         Modo::Unico(resposta) => {
                             return self.fluxo_unico(sonda.url_final, resposta).await;
                         }
-                        Modo::Trechos { total, validador } => {
-                            self.preparar(sonda.url_final, total, validador).await?
-                        }
+                        Modo::Trechos { total, validador } => self.preparar(sonda.url_final, total, validador).await?,
                     }
                 }
             };
@@ -194,28 +167,14 @@ impl Tarefa<'_> {
         self.avisos.clone_from(&diario.avisos);
 
         match diario.fase.clone() {
-            Fase::Finalizando {
-                nome_final,
-                tamanho,
-            } => {
+            Fase::Finalizando { nome_final, tamanho } => {
                 let finalizado = diario.clone();
-                let caminho = em_disco(move || {
-                    escritor::retomar_finalizacao(finalizado, &nome_final, tamanho)
-                })
-                .await?;
+                let caminho = em_disco(move || escritor::retomar_finalizacao(finalizado, &nome_final, tamanho)).await?;
                 if let Some(caminho) = caminho {
-                    return Ok(Inicio::Concluido(Concluido {
-                        caminho,
-                        tamanho,
-                        avisos: self.avisos.clone(),
-                    }));
+                    return Ok(Inicio::Concluido(Concluido { caminho, tamanho, avisos: self.avisos.clone() }));
                 }
             }
-            Fase::BaixandoTrechos {
-                total,
-                validador,
-                trechos,
-            } => {
+            Fase::BaixandoTrechos { total, validador, trechos } => {
                 let sobras = (
                     Mapa::restaurar(total, &trechos),
                     escritor::reabrir(&diario, total),
@@ -230,11 +189,7 @@ impl Tarefa<'_> {
                             diario,
                             arquivo,
                             mapa,
-                            alvo: Alvo {
-                                url,
-                                validador,
-                                total,
-                            },
+                            alvo: Alvo { url, validador, total },
                         }));
                     }
                     self.mudou();
@@ -260,44 +215,17 @@ impl Tarefa<'_> {
     }
 
     async fn preparar(&self, url: Url, total: u64, validador: Validador) -> Result<Preparo, Erro> {
-        let mapa = Mapa::em_trechos(total, self.pedido.conexoes)
-            .ok_or(Erro::Interno("trechos de um arquivo vazio"))?;
-        let fase = Fase::BaixandoTrechos {
-            total,
-            validador: validador.clone(),
-            trechos: mapa.faixas(),
-        };
+        let mapa = Mapa::em_trechos(total, self.pedido.conexoes).ok_or(Erro::Interno("trechos de um arquivo vazio"))?;
+        let fase = Fase::BaixandoTrechos { total, validador: validador.clone(), trechos: mapa.faixas() };
         let (diario, arquivo) = self.criar(&url, fase, total).await?;
-        Ok(Preparo {
-            diario,
-            arquivo,
-            mapa,
-            alvo: Alvo {
-                url,
-                validador,
-                total,
-            },
-        })
+        Ok(Preparo { diario, arquivo, mapa, alvo: Alvo { url, validador, total } })
     }
 
-    async fn criar(
-        &self,
-        url_final: &Url,
-        fase: Fase,
-        tamanho: u64,
-    ) -> Result<(Diario, File), Erro> {
-        let Pedido {
-            url, pasta, diario, ..
-        } = self.pedido;
+    async fn criar(&self, url_final: &Url, fase: Fase, tamanho: u64) -> Result<(Diario, File), Erro> {
+        let Pedido { url, pasta, diario, .. } = self.pedido;
         let nome = nome::da_url(url_final.path());
-        let mut diario = Diario::novo(
-            diario.clone(),
-            url.to_string(),
-            url_final.to_string(),
-            pasta.clone(),
-            nome,
-            fase,
-        );
+        let mut diario =
+            Diario::novo(diario.clone(), url.to_string(), url_final.to_string(), pasta.clone(), nome, fase);
         diario.avisos.clone_from(&self.avisos);
         em_disco(move || {
             let arquivo = escritor::criar(&mut diario, tamanho)?;
@@ -307,29 +235,20 @@ impl Tarefa<'_> {
     }
 
     async fn em_trechos(&self, preparo: Preparo) -> Result<Concluido, Falha> {
-        let Preparo {
-            diario,
-            arquivo,
-            mapa,
-            alvo,
-        } = preparo;
+        let Preparo { diario, arquivo, mapa, alvo } = preparo;
         let mapa = Arc::new(Mutex::new(mapa));
         self.exibir(&diario, &mapa, true);
 
         let copia = arquivo.try_clone().map_err(Erro::from)?;
         let intervalo = self.rede.tempos.gravar_diario;
-        let (blocos, escrita) =
-            escritor::iniciar(copia, Arc::clone(&mapa), Some(diario.clone()), intervalo);
-        let conexoes =
-            (0..self.pedido.conexoes.max(1)).map(|_| trabalhar(&self.rede, &alvo, &mapa, &blocos));
+        let (blocos, escrita) = escritor::iniciar(copia, Arc::clone(&mapa), Some(diario.clone()), intervalo);
+        let conexoes = (0..self.pedido.conexoes.max(1)).map(|_| trabalhar(&self.rede, &alvo, &mapa, &blocos));
         let resultado = self.controle.ate_pausar(try_join_all(conexoes)).await;
         drop(blocos);
         terminar(escrita).await?;
 
         match resultado {
-            Ok(_) if travar(&mapa).completo() => {
-                Ok(self.concluir(arquivo, diario, alvo.total).await?)
-            }
+            Ok(_) if travar(&mapa).completo() => Ok(self.concluir(arquivo, diario, alvo.total).await?),
             Ok(_) => Err(Erro::Interno("as conexões acabaram e sobrou trecho").into()),
             Err(Falha::Mudou) => {
                 em_disco(move || diario.descartar()).await?;
@@ -346,10 +265,7 @@ impl Tarefa<'_> {
         let mut tentativas = Tentativas::desde(0);
         let mut paradas = BTreeSet::new();
         for reinicio in 0.. {
-            let (erro, pedida) = match self
-                .receber_tudo(&url, resposta.take(), &diario, &arquivo)
-                .await
-            {
+            let (erro, pedida) = match self.receber_tudo(&url, resposta.take(), &diario, &arquivo).await {
                 Ok(tamanho) => return self.concluir(arquivo, diario, tamanho).await,
                 Err(Falha::Passageira(erro, pedida)) => (erro, pedida),
                 Err(Falha::Definitiva(erro)) => return Err(erro),
@@ -362,10 +278,7 @@ impl Tarefa<'_> {
                 return Err(match (erro, foto.total) {
                     // Parar sempre no mesmo byte não é queda: o servidor não tem o que anunciou.
                     (Erro::Interrompido, Some(anunciados)) if paradas.len() == 1 => {
-                        Erro::EntregouMenos {
-                            recebidos: foto.baixados,
-                            anunciados,
-                        }
+                        Erro::EntregouMenos { recebidos: foto.baixados, anunciados }
                     }
                     (erro, _) => erro,
                 });
@@ -388,22 +301,15 @@ impl Tarefa<'_> {
     ) -> Result<u64, Falha> {
         let resposta = match resposta {
             Some(resposta) => resposta,
-            None => {
-                self.controle
-                    .ate_pausar(self.rede.pedir(&self.rede.direto, url, HeaderMap::new()))
-                    .await?
-            }
+            None => self.controle.ate_pausar(self.rede.pedir(&self.rede.direto, url, HeaderMap::new())).await?,
         };
         if resposta.status() != StatusCode::OK {
             return Err(self.rede.recusar(&resposta));
         }
         let tamanho = resposta.content_length();
-        let codificacao = resposta
-            .headers()
-            .get(TRANSFER_ENCODING)
-            .and_then(|valor| valor.to_str().ok());
-        let ate_fechar = tamanho.is_none()
-            && !codificacao.is_some_and(|valor| valor.to_ascii_lowercase().contains("chunked"));
+        let codificacao = resposta.headers().get(TRANSFER_ENCODING).and_then(|valor| valor.to_str().ok());
+        let ate_fechar =
+            tamanho.is_none() && !codificacao.is_some_and(|valor| valor.to_ascii_lowercase().contains("chunked"));
 
         let mapa = Arc::new(Mutex::new(Mapa::fluxo_unico(tamanho)));
         self.exibir(diario, &mapa, false);
@@ -414,16 +320,8 @@ impl Tarefa<'_> {
             Ok::<_, Erro>(copia)
         })
         .await?;
-        let (blocos, escrita) = escritor::iniciar(
-            copia,
-            Arc::clone(&mapa),
-            None,
-            self.rede.tempos.gravar_diario,
-        );
-        let resultado = self
-            .controle
-            .ate_pausar(receber(&self.rede, resposta, &mapa, 0, &blocos))
-            .await;
+        let (blocos, escrita) = escritor::iniciar(copia, Arc::clone(&mapa), None, self.rede.tempos.gravar_diario);
+        let resultado = self.controle.ate_pausar(receber(&self.rede, resposta, &mapa, 0, &blocos)).await;
         drop(blocos);
         terminar(escrita).await?;
         resultado?;
@@ -441,19 +339,10 @@ impl Tarefa<'_> {
         Ok(total)
     }
 
-    async fn concluir(
-        &self,
-        arquivo: File,
-        mut diario: Diario,
-        tamanho: u64,
-    ) -> Result<Concluido, Erro> {
+    async fn concluir(&self, arquivo: File, mut diario: Diario, tamanho: u64) -> Result<Concluido, Erro> {
         diario.avisos.clone_from(&self.avisos);
         let caminho = em_disco(move || escritor::finalizar(arquivo, diario, tamanho)).await?;
-        Ok(Concluido {
-            caminho,
-            tamanho,
-            avisos: self.avisos.clone(),
-        })
+        Ok(Concluido { caminho, tamanho, avisos: self.avisos.clone() })
     }
 
     fn exibir(&self, diario: &Diario, mapa: &Arc<Mutex<Mapa>>, retoma: bool) {
@@ -483,15 +372,11 @@ where
     T: Send + 'static,
     E: Into<Erro> + Send + 'static,
 {
-    let resultado = spawn_blocking(trabalho)
-        .await
-        .map_err(|_| Erro::Interno("a tarefa de disco morreu"))?;
+    let resultado = spawn_blocking(trabalho).await.map_err(|_| Erro::Interno("a tarefa de disco morreu"))?;
     resultado.map_err(Into::into)
 }
 
 /// Espera o escritor esvaziar a fila. O erro dele explica mais do que o das conexões que ele derrubou.
 async fn terminar(escrita: JoinHandle<std::io::Result<()>>) -> Result<(), Erro> {
-    Ok(escrita
-        .await
-        .map_err(|_| Erro::Interno("o escritor morreu"))??)
+    Ok(escrita.await.map_err(|_| Erro::Interno("o escritor morreu"))??)
 }

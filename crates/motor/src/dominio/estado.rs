@@ -91,10 +91,7 @@ pub struct Tentativas {
 
 impl Tentativas {
     pub fn desde(posicao: u64) -> Self {
-        Self {
-            maior: posicao,
-            sem_progresso: 0,
-        }
+        Self { maior: posicao, sem_progresso: 0 }
     }
 
     /// Quanto esperar antes de tentar de novo, ou `None` se já basta.
@@ -107,8 +104,7 @@ impl Tentativas {
         }
         let dobras = self.sem_progresso.saturating_sub(1).min(20);
         let espera = tempos.espera_minima.saturating_mul(1 << dobras);
-        (self.sem_progresso < tempos.falhas_sem_progresso)
-            .then_some(espera.min(tempos.espera_maxima))
+        (self.sem_progresso < tempos.falhas_sem_progresso).then_some(espera.min(tempos.espera_maxima))
     }
 }
 
@@ -121,13 +117,7 @@ mod testes {
         let tempos = Tempos::default();
         let mut tentativas = Tentativas::desde(0);
 
-        let esperas: Vec<_> = (0..8)
-            .map(|_| {
-                tentativas
-                    .falhou(0, &tempos)
-                    .map(|espera| espera.as_millis())
-            })
-            .collect();
+        let esperas: Vec<_> = (0..8).map(|_| tentativas.falhou(0, &tempos).map(|espera| espera.as_millis())).collect();
 
         let em_ms = [500, 1000, 2000, 4000, 8000, 16_000, 30_000].map(Some);
         assert_eq!(esperas[..7], em_ms);
@@ -136,16 +126,10 @@ mod testes {
 
     #[test]
     fn so_passar_da_maior_posicao_conta_como_progresso() {
-        let tempos = Tempos {
-            falhas_sem_progresso: 2,
-            ..Tempos::default()
-        };
+        let tempos = Tempos { falhas_sem_progresso: 2, ..Tempos::default() };
         let mut tentativas = Tentativas::desde(0);
 
-        assert_eq!(
-            tentativas.falhou(300, &tempos),
-            Some(Duration::from_millis(500))
-        );
+        assert_eq!(tentativas.falhou(300, &tempos), Some(Duration::from_millis(500)));
         assert!(tentativas.falhou(300, &tempos).is_some());
         assert!(tentativas.falhou(301, &tempos).is_some());
         assert!(tentativas.falhou(200, &tempos).is_some());

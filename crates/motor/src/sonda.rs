@@ -2,8 +2,8 @@ use std::error::Error;
 use std::time::Duration;
 
 use reqwest::header::{
-    ACCEPT_ENCODING, CONTENT_RANGE, DATE, ETAG, HeaderMap, HeaderName, HeaderValue, IF_RANGE,
-    LAST_MODIFIED, RANGE, RETRY_AFTER,
+    ACCEPT_ENCODING, CONTENT_RANGE, DATE, ETAG, HeaderMap, HeaderName, HeaderValue, IF_RANGE, LAST_MODIFIED, RANGE,
+    RETRY_AFTER,
 };
 use reqwest::redirect::Policy;
 use reqwest::{Client, Response, StatusCode, Url};
@@ -46,41 +46,19 @@ impl Rede {
                 .http1_only()
                 .connect_timeout(tempos.conectar)
                 .pool_max_idle_per_host(0)
-                .default_headers(HeaderMap::from_iter([(
-                    ACCEPT_ENCODING,
-                    HeaderValue::from_static("identity"),
-                )]))
+                .default_headers(HeaderMap::from_iter([(ACCEPT_ENCODING, HeaderValue::from_static("identity"))]))
                 .redirect(redirecionamento)
                 .build()
                 .map_err(motivo)
         };
-        Ok(Self {
-            segue: cliente(Policy::limited(10))?,
-            direto: cliente(Policy::none())?,
-            tempos: tempos.clone(),
-        })
+        Ok(Self { segue: cliente(Policy::limited(10))?, direto: cliente(Policy::none())?, tempos: tempos.clone() })
     }
 
     /// Faz um pedido e espera só o cabeçalho, dentro do prazo de silêncio.
-    pub async fn pedir(
-        &self,
-        cliente: &Client,
-        url: &Url,
-        cabecalhos: HeaderMap,
-    ) -> Result<Response, Falha> {
-        match timeout(
-            self.tempos.silencio,
-            cliente.get(url.clone()).headers(cabecalhos).send(),
-        )
-        .await
-        {
-            Err(_) => Err(Falha::Passageira(
-                Erro::Silencio(self.tempos.silencio),
-                None,
-            )),
-            Ok(Err(erro)) if erro.is_redirect() || erro.is_builder() => {
-                Err(Falha::Definitiva(motivo(erro)))
-            }
+    pub async fn pedir(&self, cliente: &Client, url: &Url, cabecalhos: HeaderMap) -> Result<Response, Falha> {
+        match timeout(self.tempos.silencio, cliente.get(url.clone()).headers(cabecalhos).send()).await {
+            Err(_) => Err(Falha::Passageira(Erro::Silencio(self.tempos.silencio), None)),
+            Ok(Err(erro)) if erro.is_redirect() || erro.is_builder() => Err(Falha::Definitiva(motivo(erro))),
             Ok(Err(erro)) => Err(Falha::Passageira(motivo(erro), None)),
             Ok(Ok(resposta)) => Ok(resposta),
         }
@@ -90,15 +68,13 @@ impl Rede {
     pub fn recusar(&self, resposta: &Response) -> Falha {
         let status = resposta.status();
         let erro = Erro::Http(status.as_u16());
-        let passa = status.is_server_error()
-            || [StatusCode::REQUEST_TIMEOUT, StatusCode::TOO_MANY_REQUESTS].contains(&status);
+        let passa =
+            status.is_server_error() || [StatusCode::REQUEST_TIMEOUT, StatusCode::TOO_MANY_REQUESTS].contains(&status);
         if !passa {
             return Falha::Definitiva(erro);
         }
-        let segundos =
-            texto(resposta.headers(), &RETRY_AFTER).and_then(|valor| valor.trim().parse().ok());
-        let espera = segundos
-            .map(|segundos| Duration::from_secs(segundos).min(self.tempos.retry_after_maximo));
+        let segundos = texto(resposta.headers(), &RETRY_AFTER).and_then(|valor| valor.trim().parse().ok());
+        let espera = segundos.map(|segundos| Duration::from_secs(segundos).min(self.tempos.retry_after_maximo));
         Falha::Passageira(erro, espera)
     }
 }
@@ -119,17 +95,8 @@ pub(crate) enum Modo {
 }
 
 /// Primeiro pedido de um download. Sem `por_trechos`, pede o arquivo inteiro de uma vez.
-async fn sondar(
-    rede: &Rede,
-    cliente: &Client,
-    url: &Url,
-    por_trechos: bool,
-) -> Result<Sonda, Falha> {
-    let primeiro_byte = if por_trechos {
-        intervalo(0, 1, None)?
-    } else {
-        HeaderMap::new()
-    };
+async fn sondar(rede: &Rede, cliente: &Client, url: &Url, por_trechos: bool) -> Result<Sonda, Falha> {
+    let primeiro_byte = if por_trechos { intervalo(0, 1, None)? } else { HeaderMap::new() };
     let mut resposta = rede.pedir(cliente, url, primeiro_byte).await?;
     let url_final = resposta.url().clone();
 
@@ -137,39 +104,20 @@ async fn sondar(
         && resposta.status() == StatusCode::PARTIAL_CONTENT
         && let Some((total, validador)) = aceita_trechos(&cabecalhos(&resposta))
     {
-        return Ok(Sonda {
-            url_final,
-            modo: Modo::Trechos { total, validador },
-        });
+        return Ok(Sonda { url_final, modo: Modo::Trechos { total, validador } });
     }
     // Arquivo de 0 byte não tem como atender `bytes=0-0` e responde 416.
-    if por_trechos
-        && [
-            StatusCode::PARTIAL_CONTENT,
-            StatusCode::RANGE_NOT_SATISFIABLE,
-        ]
-        .contains(&resposta.status())
-    {
-        resposta = rede
-            .pedir(&rede.direto, &url_final, HeaderMap::new())
-            .await?;
+    if por_trechos && [StatusCode::PARTIAL_CONTENT, StatusCode::RANGE_NOT_SATISFIABLE].contains(&resposta.status()) {
+        resposta = rede.pedir(&rede.direto, &url_final, HeaderMap::new()).await?;
     }
     if resposta.status() != StatusCode::OK {
         return Err(rede.recusar(&resposta));
     }
-    Ok(Sonda {
-        url_final,
-        modo: Modo::Unico(resposta),
-    })
+    Ok(Sonda { url_final, modo: Modo::Unico(resposta) })
 }
 
 /// Repete a sonda enquanto a falha for passageira.
-pub(crate) async fn insistir(
-    rede: &Rede,
-    cliente: &Client,
-    url: &Url,
-    por_trechos: bool,
-) -> Result<Sonda, Erro> {
+pub(crate) async fn insistir(rede: &Rede, cliente: &Client, url: &Url, por_trechos: bool) -> Result<Sonda, Erro> {
     let mut tentativas = Tentativas::desde(0);
     loop {
         let (erro, pedida) = match sondar(rede, cliente, url, por_trechos).await {
@@ -186,17 +134,10 @@ pub(crate) async fn insistir(
 }
 
 /// Pede `[inicio, fim)`. No HTTP o último byte entra no intervalo.
-pub(crate) fn intervalo(
-    inicio: u64,
-    fim: u64,
-    validador: Option<&Validador>,
-) -> Result<HeaderMap, Falha> {
-    let valor = |texto: &str| {
-        HeaderValue::from_str(texto)
-            .map_err(|_| Falha::Definitiva(Erro::Interno("cabeçalho inválido")))
-    };
-    let mut cabecalhos =
-        HeaderMap::from_iter([(RANGE, valor(&format!("bytes={inicio}-{}", fim - 1))?)]);
+pub(crate) fn intervalo(inicio: u64, fim: u64, validador: Option<&Validador>) -> Result<HeaderMap, Falha> {
+    let valor =
+        |texto: &str| HeaderValue::from_str(texto).map_err(|_| Falha::Definitiva(Erro::Interno("cabeçalho inválido")));
+    let mut cabecalhos = HeaderMap::from_iter([(RANGE, valor(&format!("bytes={inicio}-{}", fim - 1))?)]);
     if let Some(validador) = validador {
         cabecalhos.insert(IF_RANGE, valor(validador.if_range())?);
     }
@@ -214,9 +155,7 @@ pub(crate) fn cabecalhos(resposta: &Response) -> Cabecalhos<'_> {
 }
 
 fn texto<'a>(cabecalhos: &'a HeaderMap, nome: &HeaderName) -> Option<&'a str> {
-    cabecalhos
-        .get(nome)
-        .map(|valor| valor.to_str().unwrap_or_default())
+    cabecalhos.get(nome).map(|valor| valor.to_str().unwrap_or_default())
 }
 
 /// A causa mais funda, que é a que diz algo. O endereço fica de fora: pode ter token.

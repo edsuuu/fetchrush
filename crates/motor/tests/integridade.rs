@@ -24,9 +24,7 @@ struct Cena {
 
 impl Cena {
     fn nova() -> Self {
-        let cena = Self {
-            raiz: tempfile::Builder::new().prefix("puxa-").tempdir().unwrap(),
-        };
+        let cena = Self { raiz: tempfile::Builder::new().prefix("puxa-").tempdir().unwrap() };
         fs::create_dir(cena.destino()).unwrap();
         cena
     }
@@ -48,19 +46,9 @@ impl Cena {
         nomes
     }
 
-    async fn baixar_com(
-        &self,
-        caminho: &str,
-        tempos: &Tempos,
-        controle: &Controle,
-    ) -> Result<Concluido, Erro> {
+    async fn baixar_com(&self, caminho: &str, tempos: &Tempos, controle: &Controle) -> Result<Concluido, Erro> {
         let url = Url::parse(&SERVIDOR.url(caminho)).unwrap();
-        let pedido = Pedido {
-            url,
-            pasta: self.destino(),
-            diario: self.diario(),
-            conexoes: 8,
-        };
+        let pedido = Pedido { url, pasta: self.destino(), diario: self.diario(), conexoes: 8 };
         baixar(&pedido, tempos, controle).await
     }
 
@@ -79,12 +67,8 @@ impl Cena {
             controle.pausar();
         };
         let (resultado, ()) =
-            no_prazo(async { tokio::join!(self.baixar_com(caminho, &tempos, &controle), pausa) })
-                .await;
-        assert!(
-            matches!(resultado, Err(Erro::Pausado)),
-            "devia pausar no meio: {resultado:?}"
-        );
+            no_prazo(async { tokio::join!(self.baixar_com(caminho, &tempos, &controle), pausa) }).await;
+        assert!(matches!(resultado, Err(Erro::Pausado)), "devia pausar no meio: {resultado:?}");
     }
 }
 
@@ -100,34 +84,19 @@ fn tempos() -> Tempos {
 }
 
 async fn no_prazo<T>(trabalho: impl Future<Output = T>) -> T {
-    timeout(Duration::from_secs(60), trabalho)
-        .await
-        .expect("passou do prazo do teste")
+    timeout(Duration::from_secs(60), trabalho).await.expect("passou do prazo do teste")
 }
 
-fn publicar(
-    caminho: &str,
-    tamanho: usize,
-    mudanca: impl FnOnce(&mut Modo),
-) -> (Arc<[u8]>, Arc<Rota>) {
+fn publicar(caminho: &str, tamanho: usize, mudanca: impl FnOnce(&mut Modo)) -> (Arc<[u8]>, Arc<Rota>) {
     let conteudo = gerar(tamanho as u64 + 1, tamanho);
-    let mut modo = Modo {
-        conteudo: Arc::clone(&conteudo),
-        ..Modo::default()
-    };
+    let mut modo = Modo { conteudo: Arc::clone(&conteudo), ..Modo::default() };
     mudanca(&mut modo);
     (conteudo, SERVIDOR.publicar(caminho, modo))
 }
 
 fn publicar_redirecionador(caminho: &str, destinos: [&str; 2]) -> Arc<Rota> {
     let redireciona = destinos.map(str::to_owned).to_vec();
-    SERVIDOR.publicar(
-        caminho,
-        Modo {
-            redireciona,
-            ..Modo::default()
-        },
-    )
+    SERVIDOR.publicar(caminho, Modo { redireciona, ..Modo::default() })
 }
 
 #[track_caller]
@@ -136,10 +105,7 @@ fn sha_igual(caminho: &Path, origem: &[u8]) {
 }
 
 fn intervalos_de_trechos(rota: &Rota) -> Vec<(u64, u64)> {
-    rota.intervalos()
-        .into_iter()
-        .filter(|intervalo| *intervalo != (0, 0))
-        .collect()
+    rota.intervalos().into_iter().filter(|intervalo| *intervalo != (0, 0)).collect()
 }
 
 #[tokio::test]
@@ -150,10 +116,7 @@ async fn criterio_01_arquivo_de_64_mib_em_8_trechos() {
     let concluido = cena.baixar("/c01/arquivo.bin").await.unwrap();
 
     sha_igual(&concluido.caminho, &origem);
-    let mut inicios: Vec<_> = intervalos_de_trechos(&rota)
-        .iter()
-        .map(|(inicio, _)| *inicio)
-        .collect();
+    let mut inicios: Vec<_> = intervalos_de_trechos(&rota).iter().map(|(inicio, _)| *inicio).collect();
     inicios.sort_unstable();
     let esperados: Vec<_> = (0..8).map(|trecho| trecho * 8 * MIB as u64).collect();
     assert_eq!(inicios, esperados);
@@ -162,17 +125,12 @@ async fn criterio_01_arquivo_de_64_mib_em_8_trechos() {
 #[tokio::test]
 async fn criterio_02_servidor_que_corta_toda_resposta() {
     let cena = Cena::nova();
-    let (origem, rota) = publicar("/c02/arquivo.bin", 8 * MIB, |modo| {
-        modo.corta_em = Some(300 * KIB as u64)
-    });
+    let (origem, rota) = publicar("/c02/arquivo.bin", 8 * MIB, |modo| modo.corta_em = Some(300 * KIB as u64));
 
     let concluido = cena.baixar("/c02/arquivo.bin").await.unwrap();
 
     sha_igual(&concluido.caminho, &origem);
-    assert!(
-        rota.pedidos() > 8 * MIB / (300 * KIB),
-        "cada resposta traz no máximo 300 KiB"
-    );
+    assert!(rota.pedidos() > 8 * MIB / (300 * KIB), "cada resposta traz no máximo 300 KiB");
 }
 
 #[tokio::test]
@@ -181,9 +139,7 @@ async fn criterio_03_servidor_que_ignora_range() {
     let (origem, rota) = publicar("/c03/arquivo.bin", 4 * MIB, |modo| modo.ignora_range = true);
     let controle = Controle::default();
 
-    let concluido = no_prazo(cena.baixar_com("/c03/arquivo.bin", &tempos(), &controle))
-        .await
-        .unwrap();
+    let concluido = no_prazo(cena.baixar_com("/c03/arquivo.bin", &tempos(), &controle)).await.unwrap();
 
     sha_igual(&concluido.caminho, &origem);
     assert!(!controle.foto().retoma);
@@ -197,11 +153,8 @@ fn publicar_com_troca(caminho: &str, honra_if_range: bool) -> (Arc<[u8]>, Arc<Ro
     let (_, rota) = publicar(caminho, 16 * MIB, |modo| {
         modo.corta_em = Some(300 * KIB as u64);
         modo.honra_if_range = honra_if_range;
-        modo.troca = Some(Troca {
-            depois_de: 4 * MIB as u64,
-            conteudo: Arc::clone(&nova),
-            etag: Some("\"v2\"".into()),
-        });
+        modo.troca =
+            Some(Troca { depois_de: 4 * MIB as u64, conteudo: Arc::clone(&nova), etag: Some("\"v2\"".into()) });
     });
     (nova, rota)
 }
@@ -233,62 +186,42 @@ async fn criterio_05_arquivo_que_muda_com_if_range_ignorado() {
 #[tokio::test]
 async fn criterio_06a_servidor_que_anuncia_mais_do_que_tem() {
     let cena = Cena::nova();
-    publicar("/c06a/arquivo.bin", 2 * MIB, |modo| {
-        modo.anuncia_a_mais = 1000
-    });
+    publicar("/c06a/arquivo.bin", 2 * MIB, |modo| modo.anuncia_a_mais = 1000);
 
     let resultado = cena.baixar("/c06a/arquivo.bin").await;
 
-    assert!(
-        matches!(resultado, Err(Erro::EntregouMenos { .. })),
-        "{resultado:?}"
-    );
+    assert!(matches!(resultado, Err(Erro::EntregouMenos { .. })), "{resultado:?}");
     assert_eq!(cena.arquivos(), ["arquivo.bin.puxa"]);
 }
 
 #[tokio::test]
 async fn criterio_06b_content_range_com_inicio_errado_nao_escreve_nada() {
     let cena = Cena::nova();
-    publicar("/c06b/arquivo.bin", 4 * MIB, |modo| {
-        modo.content_range = ContentRange::InicioErrado
-    });
+    publicar("/c06b/arquivo.bin", 4 * MIB, |modo| modo.content_range = ContentRange::InicioErrado);
 
     let resultado = cena.baixar("/c06b/arquivo.bin").await;
 
-    assert!(
-        matches!(resultado, Err(Erro::IntervaloErrado)),
-        "{resultado:?}"
-    );
+    assert!(matches!(resultado, Err(Erro::IntervaloErrado)), "{resultado:?}");
     assert_eq!(cena.arquivos(), ["arquivo.bin.puxa"]);
     let parcial = fs::read(cena.destino().join("arquivo.bin.puxa")).unwrap();
-    assert!(
-        parcial.iter().all(|byte| *byte == 0),
-        "byte escrito fora do lugar"
-    );
+    assert!(parcial.iter().all(|byte| *byte == 0), "byte escrito fora do lugar");
 }
 
 #[tokio::test]
 async fn criterio_06b_content_range_com_total_errado_nunca_conclui_com_conteudo_errado() {
     let cena = Cena::nova();
-    let (origem, _) = publicar("/c06b2/arquivo.bin", 4 * MIB, |modo| {
-        modo.content_range = ContentRange::TotalErrado
-    });
+    let (origem, _) = publicar("/c06b2/arquivo.bin", 4 * MIB, |modo| modo.content_range = ContentRange::TotalErrado);
 
     let concluido = cena.baixar("/c06b2/arquivo.bin").await.unwrap();
 
     sha_igual(&concluido.caminho, &origem);
-    assert_eq!(
-        concluido.avisos,
-        [Aviso::ArquivoMudou, Aviso::VersaoInstavel]
-    );
+    assert_eq!(concluido.avisos, [Aviso::ArquivoMudou, Aviso::VersaoInstavel]);
 }
 
 #[tokio::test]
 async fn criterio_06c_excedente_do_trecho_e_descartado() {
     let cena = Cena::nova();
-    let (origem, _) = publicar("/c06c/arquivo.bin", 4 * MIB, |modo| {
-        modo.entrega_a_mais = 5000
-    });
+    let (origem, _) = publicar("/c06c/arquivo.bin", 4 * MIB, |modo| modo.entrega_a_mais = 5000);
 
     let concluido = cena.baixar("/c06c/arquivo.bin").await.unwrap();
 
@@ -300,12 +233,7 @@ async fn criterio_08_sem_validador_forte_usa_uma_conexao_e_recomeca_do_zero() {
     let instante = Some("Wed, 23 Dec 2026 10:00:00 GMT".to_owned());
     let casos = [
         ("sem-validador", None, None, None),
-        (
-            "etag-fraco",
-            Some("W/\"v1\"".to_owned()),
-            instante.clone(),
-            Some("Wed, 23 Dec 2026 11:00:00 GMT".to_owned()),
-        ),
+        ("etag-fraco", Some("W/\"v1\"".to_owned()), instante.clone(), Some("Wed, 23 Dec 2026 11:00:00 GMT".to_owned())),
         ("data-igual", None, instante.clone(), instante.clone()),
         ("sem-data", None, instante, None),
     ];
@@ -321,16 +249,8 @@ async fn criterio_08_sem_validador_forte_usa_uma_conexao_e_recomeca_do_zero() {
         let concluido = cena.baixar(&caminho).await.unwrap();
 
         sha_igual(&concluido.caminho, &origem);
-        assert_eq!(
-            rota.intervalos(),
-            [(0, 0), (0, 0)],
-            "{caso}: só as sondas pedem intervalo"
-        );
-        assert_eq!(
-            (rota.pedidos(), rota.reinicios()),
-            (4, 1),
-            "{caso}: uma sonda e um corpo por vez"
-        );
+        assert_eq!(rota.intervalos(), [(0, 0), (0, 0)], "{caso}: só as sondas pedem intervalo");
+        assert_eq!((rota.pedidos(), rota.reinicios()), (4, 1), "{caso}: uma sonda e um corpo por vez");
     }
 }
 
@@ -353,9 +273,7 @@ async fn last_modified_com_date_posterior_baixa_em_trechos() {
 #[tokio::test]
 async fn criterio_09_so_existe_o_parcial_ate_o_fim() {
     let cena = Cena::nova();
-    let (origem, _) = publicar("/c09/nome.ext", 4 * MIB, |modo| {
-        modo.taxa = Some(2 * MIB as u64)
-    });
+    let (origem, _) = publicar("/c09/nome.ext", 4 * MIB, |modo| modo.taxa = Some(2 * MIB as u64));
     let controle = Controle::default();
     let tempos = tempos();
     let download = cena.baixar_com("/c09/nome.ext", &tempos, &controle);
@@ -378,10 +296,7 @@ async fn criterio_09_so_existe_o_parcial_ate_o_fim() {
     })
     .await;
 
-    assert!(
-        vistas > 3,
-        "o teste precisa olhar a pasta durante o download"
-    );
+    assert!(vistas > 3, "o teste precisa olhar a pasta durante o download");
     assert_eq!(cena.arquivos(), ["nome.ext"]);
     sha_igual(&concluido.caminho, &origem);
 }
@@ -396,19 +311,14 @@ async fn criterio_10_nome_ocupado_vira_nome_1() {
 
     assert_eq!(concluido.caminho, cena.destino().join("nome (1).ext"));
     sha_igual(&concluido.caminho, &origem);
-    assert_eq!(
-        fs::read(cena.destino().join("nome.ext")).unwrap(),
-        "do usuário".as_bytes()
-    );
+    assert_eq!(fs::read(cena.destino().join("nome.ext")).unwrap(), "do usuário".as_bytes());
     assert_eq!(cena.arquivos(), ["nome (1).ext", "nome.ext"]);
 }
 
 #[tokio::test]
 async fn criterio_10_nome_ocupado_no_meio_do_download_nao_e_sobrescrito() {
     let cena = Cena::nova();
-    let (origem, _) = publicar("/c10b/nome.ext", 2 * MIB, |modo| {
-        modo.taxa = Some(4 * MIB as u64)
-    });
+    let (origem, _) = publicar("/c10b/nome.ext", 2 * MIB, |modo| modo.taxa = Some(4 * MIB as u64));
     let controle = Controle::default();
     let tempos = tempos();
     let intruso = async {
@@ -422,10 +332,7 @@ async fn criterio_10_nome_ocupado_no_meio_do_download_nao_e_sobrescrito() {
     let (concluido, ()) = no_prazo(async { tokio::join!(download, intruso) }).await;
 
     sha_igual(&concluido.unwrap().caminho, &origem);
-    assert_eq!(
-        fs::read(cena.destino().join("nome.ext")).unwrap(),
-        b"chegou depois"
-    );
+    assert_eq!(fs::read(cena.destino().join("nome.ext")).unwrap(), b"chegou depois");
     assert_eq!(cena.arquivos(), ["nome (1).ext", "nome.ext"]);
 }
 
@@ -439,10 +346,7 @@ async fn criterio_34a_tamanhos_de_borda() {
         let concluido = cena.baixar(&caminho).await.unwrap();
 
         sha_igual(&concluido.caminho, &origem);
-        assert_eq!(
-            (concluido.tamanho, concluido.avisos),
-            (tamanho as u64, vec![])
-        );
+        assert_eq!((concluido.tamanho, concluido.avisos), (tamanho as u64, vec![]));
     }
 }
 
@@ -467,10 +371,7 @@ async fn criterio_34b_chunked_inteiro_conclui_sem_total() {
 
     let concluido = concluido.unwrap();
     sha_igual(&concluido.caminho, &origem);
-    assert_eq!(
-        (foto.total, foto.retoma, concluido.avisos),
-        (None, false, vec![])
-    );
+    assert_eq!((foto.total, foto.retoma, concluido.avisos), (None, false, vec![]));
 }
 
 #[tokio::test]
@@ -478,8 +379,7 @@ async fn criterio_34c_chunked_cortado_nunca_conclui_com_o_pedaco() {
     let cena = Cena::nova();
     let cortado = |falhas| {
         move |modo: &mut Modo| {
-            (modo.corpo, modo.corta_em, modo.falhas) =
-                (Corpo::Chunked, Some(300 * KIB as u64), falhas);
+            (modo.corpo, modo.corta_em, modo.falhas) = (Corpo::Chunked, Some(300 * KIB as u64), falhas);
         }
     };
     let (_, rota) = publicar("/c34c/sempre.bin", 2 * MIB, cortado(None));
@@ -491,18 +391,13 @@ async fn criterio_34c_chunked_cortado_nunca_conclui_com_o_pedaco() {
     assert_eq!(cena.arquivos(), ["sempre.bin.puxa"]);
     assert_eq!(rota.reinicios(), 5);
     let outra = Cena::nova();
-    sha_igual(
-        &outra.baixar("/c34c/uma-vez.bin").await.unwrap().caminho,
-        &origem,
-    );
+    sha_igual(&outra.baixar("/c34c/uma-vez.bin").await.unwrap().caminho, &origem);
 }
 
 #[tokio::test]
 async fn criterio_34d_corpo_que_acaba_no_fechamento_conclui_com_aviso() {
     let cena = Cena::nova();
-    let (origem, _) = publicar("/c34d/arquivo.bin", 2 * MIB, |modo| {
-        modo.corpo = Corpo::AteFechar
-    });
+    let (origem, _) = publicar("/c34d/arquivo.bin", 2 * MIB, |modo| modo.corpo = Corpo::AteFechar);
 
     let concluido = cena.baixar("/c34d/arquivo.bin").await.unwrap();
 
@@ -519,10 +414,7 @@ async fn criterio_35_trechos_ficam_no_espelho_da_sonda_ate_depois_da_retomada() 
     };
     let (origem, a) = publicar("/c35/a/arquivo.bin", 8 * MIB, espelho("\"a\""));
     let (_, b) = publicar("/c35/b/arquivo.bin", 8 * MIB, espelho("\"b\""));
-    let redirecionador = publicar_redirecionador(
-        "/c35/arquivo.bin",
-        ["/c35/a/arquivo.bin", "/c35/b/arquivo.bin"],
-    );
+    let redirecionador = publicar_redirecionador("/c35/arquivo.bin", ["/c35/a/arquivo.bin", "/c35/b/arquivo.bin"]);
 
     cena.baixar_ate("/c35/arquivo.bin", 2 * MIB).await;
     let sonda_da_retomada = a.pedidos();
@@ -530,18 +422,10 @@ async fn criterio_35_trechos_ficam_no_espelho_da_sonda_ate_depois_da_retomada() 
 
     sha_igual(&concluido.caminho, &origem);
     assert_eq!(concluido.avisos, []);
-    assert_eq!(
-        (redirecionador.pedidos(), b.pedidos(), a.reinicios()),
-        (1, 0, 0)
-    );
-    let pedidos_de_novo: u64 = a.intervalos()[sonda_da_retomada + 1..]
-        .iter()
-        .map(|(inicio, fim)| fim - inicio + 1)
-        .sum();
-    assert!(
-        pedidos_de_novo <= 6 * MIB as u64,
-        "a retomada pediu {pedidos_de_novo} bytes, e 2 MiB já estavam no disco"
-    );
+    assert_eq!((redirecionador.pedidos(), b.pedidos(), a.reinicios()), (1, 0, 0));
+    let pedidos_de_novo: u64 =
+        a.intervalos()[sonda_da_retomada + 1..].iter().map(|(inicio, fim)| fim - inicio + 1).sum();
+    assert!(pedidos_de_novo <= 6 * MIB as u64, "a retomada pediu {pedidos_de_novo} bytes, e 2 MiB já estavam no disco");
 }
 
 #[tokio::test]
@@ -550,10 +434,7 @@ async fn url_final_morta_volta_pela_original_sem_perder_o_progresso() {
     let com_taxa = |modo: &mut Modo| modo.taxa = Some(MIB as u64);
     let (origem, velha) = publicar("/morta/velha.bin", 4 * MIB, com_taxa);
     let (_, nova) = publicar("/morta/nova.bin", 4 * MIB, com_taxa);
-    publicar_redirecionador(
-        "/morta/arquivo.bin",
-        ["/morta/velha.bin", "/morta/nova.bin"],
-    );
+    publicar_redirecionador("/morta/arquivo.bin", ["/morta/velha.bin", "/morta/nova.bin"]);
 
     cena.baixar_ate("/morta/arquivo.bin", 2 * MIB).await;
     velha.mudar(|modo| modo.status = Some(403));
@@ -561,11 +442,7 @@ async fn url_final_morta_volta_pela_original_sem_perder_o_progresso() {
 
     sha_igual(&concluido.caminho, &origem);
     assert_eq!(concluido.avisos, []);
-    assert!(
-        nova.bytes() < 3 * MIB as u64,
-        "baixou de novo o que já tinha: {} bytes",
-        nova.bytes()
-    );
+    assert!(nova.bytes() < 3 * MIB as u64, "baixou de novo o que já tinha: {} bytes", nova.bytes());
 }
 
 #[tokio::test]
@@ -577,10 +454,7 @@ async fn criterio_36_servidor_que_corta_e_nao_retoma_termina_em_erro() {
 
     let resultado = cena.baixar("/c36a/arquivo.bin").await;
 
-    assert!(
-        matches!(resultado, Err(Erro::EntregouMenos { .. })),
-        "{resultado:?}"
-    );
+    assert!(matches!(resultado, Err(Erro::EntregouMenos { .. })), "{resultado:?}");
     assert_eq!(rota.reinicios(), 5);
     assert_eq!(cena.arquivos(), ["arquivo.bin.puxa"]);
 }
@@ -594,10 +468,7 @@ async fn criterio_36_servidor_que_mente_o_tamanho_sem_range_termina_em_erro() {
 
     let resultado = cena.baixar("/c36b/arquivo.bin").await;
 
-    assert!(
-        matches!(resultado, Err(Erro::EntregouMenos { .. })),
-        "{resultado:?}"
-    );
+    assert!(matches!(resultado, Err(Erro::EntregouMenos { .. })), "{resultado:?}");
     assert_eq!(rota.reinicios(), 5);
     assert_eq!(cena.arquivos(), ["arquivo.bin.puxa"]);
 }
@@ -605,45 +476,26 @@ async fn criterio_36_servidor_que_mente_o_tamanho_sem_range_termina_em_erro() {
 #[tokio::test]
 async fn criterio_37_conexao_muda_e_abandonada() {
     let cena = Cena::nova();
-    let tempos = Tempos {
-        silencio: Duration::from_millis(300),
-        ..tempos()
-    };
-    let (origem, rota) = publicar("/c37/pendura.bin", 2 * MIB, |modo| {
-        modo.pendura_em = Some(700 * KIB as u64)
-    });
-    let (outra, _) = publicar("/c37/cala.bin", 2 * MIB, |modo| {
-        (modo.cala, modo.falhas) = (true, Some(3))
-    });
+    let tempos = Tempos { silencio: Duration::from_millis(300), ..tempos() };
+    let (origem, rota) = publicar("/c37/pendura.bin", 2 * MIB, |modo| modo.pendura_em = Some(700 * KIB as u64));
+    let (outra, _) = publicar("/c37/cala.bin", 2 * MIB, |modo| (modo.cala, modo.falhas) = (true, Some(3)));
 
-    let pendurado = no_prazo(cena.baixar_com("/c37/pendura.bin", &tempos, &Controle::default()))
-        .await
-        .unwrap();
+    let pendurado = no_prazo(cena.baixar_com("/c37/pendura.bin", &tempos, &Controle::default())).await.unwrap();
     let calado = Cena::nova();
-    let calado_concluido =
-        no_prazo(calado.baixar_com("/c37/cala.bin", &tempos, &Controle::default()))
-            .await
-            .unwrap();
+    let calado_concluido = no_prazo(calado.baixar_com("/c37/cala.bin", &tempos, &Controle::default())).await.unwrap();
 
     sha_igual(&pendurado.caminho, &origem);
-    assert!(
-        rota.pedidos() > 3,
-        "cada trecho de 1 MiB precisa de mais de uma conexão"
-    );
+    assert!(rota.pedidos() > 3, "cada trecho de 1 MiB precisa de mais de uma conexão");
     sha_igual(&calado_concluido.caminho, &outra);
 }
 
 #[tokio::test]
 async fn servidor_que_so_fica_mudo_termina_em_erro_de_silencio() {
     let cena = Cena::nova();
-    let tempos = Tempos {
-        silencio: Duration::from_millis(30),
-        ..tempos()
-    };
+    let tempos = Tempos { silencio: Duration::from_millis(30), ..tempos() };
     publicar("/mudo/arquivo.bin", MIB, |modo| modo.cala = true);
 
-    let resultado =
-        no_prazo(cena.baixar_com("/mudo/arquivo.bin", &tempos, &Controle::default())).await;
+    let resultado = no_prazo(cena.baixar_com("/mudo/arquivo.bin", &tempos, &Controle::default())).await;
 
     assert!(matches!(resultado, Err(Erro::Silencio(_))), "{resultado:?}");
     assert!(cena.arquivos().is_empty());
@@ -654,10 +506,7 @@ async fn morte_na_finalizacao_conclui_sem_pedir_o_arquivo_de_novo() {
     let cena = Cena::nova();
     let (origem, rota) = publicar("/fim/nome.ext", 2 * MIB, |_| {});
     let esperado = cena.baixar("/fim/nome.ext").await.unwrap();
-    let (parcial, fim) = (
-        cena.destino().join("nome.ext.puxa"),
-        cena.destino().join("nome.ext"),
-    );
+    let (parcial, fim) = (cena.destino().join("nome.ext.puxa"), cena.destino().join("nome.ext"));
     let pedidos = rota.pedidos();
 
     // O diário ainda diz `finalizando`: quem apaga é quem chamou. Cada passo monta no disco um
@@ -669,10 +518,7 @@ async fn morte_na_finalizacao_conclui_sem_pedir_o_arquivo_de_novo() {
     fs::rename(&fim, &parcial).unwrap();
     let so_com_o_parcial = cena.baixar("/fim/nome.ext").await.unwrap();
 
-    assert_eq!(
-        [&com_o_nome_final, &com_os_dois_nomes, &so_com_o_parcial],
-        [&esperado; 3]
-    );
+    assert_eq!([&com_o_nome_final, &com_os_dois_nomes, &so_com_o_parcial], [&esperado; 3]);
     assert_eq!(cena.arquivos(), ["nome.ext"]);
     assert_eq!(rota.pedidos(), pedidos);
     sha_igual(&fim, &origem);
@@ -681,18 +527,11 @@ async fn morte_na_finalizacao_conclui_sem_pedir_o_arquivo_de_novo() {
 #[tokio::test]
 async fn parcial_que_sumiu_ou_encolheu_recomeca_do_zero() {
     let cena = Cena::nova();
-    let (origem, _) = publicar("/sumiu/arquivo.bin", 4 * MIB, |modo| {
-        modo.taxa = Some(MIB as u64)
-    });
+    let (origem, _) = publicar("/sumiu/arquivo.bin", 4 * MIB, |modo| modo.taxa = Some(MIB as u64));
     let parcial = cena.destino().join("arquivo.bin.puxa");
 
     cena.baixar_ate("/sumiu/arquivo.bin", MIB).await;
-    fs::File::options()
-        .write(true)
-        .open(&parcial)
-        .unwrap()
-        .set_len(10)
-        .unwrap();
+    fs::File::options().write(true).open(&parcial).unwrap().set_len(10).unwrap();
     cena.baixar_ate("/sumiu/arquivo.bin", MIB).await;
     fs::remove_file(&parcial).unwrap();
     let concluido = cena.baixar("/sumiu/arquivo.bin").await.unwrap();
@@ -704,9 +543,7 @@ async fn parcial_que_sumiu_ou_encolheu_recomeca_do_zero() {
 #[tokio::test]
 async fn diario_nunca_promete_byte_que_nao_esta_no_arquivo() {
     let cena = Cena::nova();
-    let (origem, _) = publicar("/diario/arquivo.bin", 8 * MIB, |modo| {
-        modo.taxa = Some(MIB as u64 / 2)
-    });
+    let (origem, _) = publicar("/diario/arquivo.bin", 8 * MIB, |modo| modo.taxa = Some(MIB as u64 / 2));
     let controle = Controle::default();
     let tempos = tempos();
     let conferir = async {
@@ -733,10 +570,7 @@ async fn diario_nunca_promete_byte_que_nao_esta_no_arquivo() {
     let (concluido, conferidos) = no_prazo(async { tokio::join!(download, conferir) }).await;
 
     sha_igual(&concluido.unwrap().caminho, &origem);
-    assert!(
-        conferidos > 0,
-        "o teste precisa olhar o diário com progresso"
-    );
+    assert!(conferidos > 0, "o teste precisa olhar o diário com progresso");
 }
 
 #[tokio::test]

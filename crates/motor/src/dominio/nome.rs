@@ -16,23 +16,11 @@ pub fn da_url(caminho: &str) -> String {
 fn seguro(nome: &str) -> String {
     let mut limpo: String = nome
         .chars()
-        .map(|letra| {
-            if letra.is_control() || r#"/\:*?"<>|"#.contains(letra) {
-                '_'
-            } else {
-                letra
-            }
-        })
+        .map(|letra| if letra.is_control() || r#"/\:*?"<>|"#.contains(letra) { '_' } else { letra })
         .collect();
     limpo.truncate(limpo.floor_char_boundary(TETO_EM_BYTES));
-    let limpo = limpo
-        .trim_start()
-        .trim_end_matches(|letra: char| letra == '.' || letra.is_whitespace());
-    if limpo.is_empty() {
-        "download".to_owned()
-    } else {
-        limpo.to_owned()
-    }
+    let limpo = limpo.trim_start().trim_end_matches(|letra: char| letra == '.' || letra.is_whitespace());
+    if limpo.is_empty() { "download".to_owned() } else { limpo.to_owned() }
 }
 
 /// `nome.ext`, `nome (1).ext`, `nome (2).ext`...
@@ -41,10 +29,7 @@ pub fn numerado(nome: &str, numero: u32) -> String {
         return nome.to_owned();
     }
     let caminho = Path::new(nome);
-    match (
-        caminho.file_stem().and_then(|raiz| raiz.to_str()),
-        caminho.extension().and_then(|fim| fim.to_str()),
-    ) {
+    match (caminho.file_stem().and_then(|raiz| raiz.to_str()), caminho.extension().and_then(|fim| fim.to_str())) {
         (Some(raiz), Some(extensao)) => format!("{raiz} ({numero}).{extensao}"),
         _ => format!("{nome} ({numero})"),
     }
@@ -56,10 +41,7 @@ mod testes {
 
     #[test]
     fn nome_da_url_e_sempre_um_componente_so() {
-        assert_eq!(
-            da_url("/pasta/big%20buck%20bunny.mp4"),
-            "big buck bunny.mp4"
-        );
+        assert_eq!(da_url("/pasta/big%20buck%20bunny.mp4"), "big buck bunny.mp4");
         assert_eq!(da_url("/x/..%2F..%2Fetc%2Fpasswd"), ".._.._etc_passwd");
         assert_eq!(da_url("/x/C%3A%5Cx"), "C__x");
         for vazio in ["/", "/x/", "/x/..", "/x/%20.%20"] {

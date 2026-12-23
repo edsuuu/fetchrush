@@ -31,46 +31,20 @@ pub struct Diario {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fase {
-    BaixandoTrechos {
-        total: u64,
-        validador: Validador,
-        trechos: Vec<Faixa>,
-    },
+    BaixandoTrechos { total: u64, validador: Validador, trechos: Vec<Faixa> },
     BaixandoFluxoUnico,
-    Finalizando {
-        nome_final: String,
-        tamanho: u64,
-    },
+    Finalizando { nome_final: String, tamanho: u64 },
 }
 
 impl Diario {
-    pub fn novo(
-        caminho: PathBuf,
-        url: String,
-        url_final: String,
-        pasta: PathBuf,
-        nome: String,
-        fase: Fase,
-    ) -> Self {
-        Self {
-            caminho,
-            url,
-            url_final,
-            pasta,
-            nome,
-            numero: 0,
-            avisos: Vec::new(),
-            fase,
-        }
+    pub fn novo(caminho: PathBuf, url: String, url_final: String, pasta: PathBuf, nome: String, fase: Fase) -> Self {
+        Self { caminho, url, url_final, pasta, nome, numero: 0, avisos: Vec::new(), fase }
     }
 
     /// `None` se não existe ou não dá para entender: nos dois casos o download recomeça.
     pub fn ler(caminho: &Path) -> Option<Self> {
         let diario: Self = serde_json::from_slice(&fs::read(caminho).ok()?).ok()?;
-        Some(Self {
-            caminho: caminho.to_owned(),
-            ..diario
-        })
+        Some(Self { caminho: caminho.to_owned(), ..diario })
     }
 
     /// Troca o arquivo inteiro de uma vez: quem lê vê o diário antigo ou o novo, nunca metade.
@@ -92,9 +66,7 @@ impl Diario {
         for entrada in fs::read_dir(&diarios)? {
             let caminho = entrada?.path();
             let deste = |diario: Self| diario.url == url.as_str() && diario.pasta == destino;
-            if caminho.extension().is_some_and(|fim| fim == "json")
-                && Self::ler(&caminho).is_some_and(deste)
-            {
+            if caminho.extension().is_some_and(|fim| fim == "json") && Self::ler(&caminho).is_some_and(deste) {
                 return Ok(caminho);
             }
         }
@@ -113,8 +85,7 @@ impl Diario {
     }
 
     pub fn parcial(&self) -> PathBuf {
-        self.pasta
-            .join(format!("{}.puxa", numerado(&self.nome, self.numero)))
+        self.pasta.join(format!("{}.puxa", numerado(&self.nome, self.numero)))
     }
 
     /// Joga fora o que foi baixado. O diário sai por último: enquanto existe, alguém sabe do `.puxa`.
@@ -125,11 +96,5 @@ impl Diario {
 }
 
 pub(crate) fn ignorar_ausente(resultado: io::Result<()>) -> io::Result<()> {
-    resultado.or_else(|erro| {
-        if erro.kind() == io::ErrorKind::NotFound {
-            Ok(())
-        } else {
-            Err(erro)
-        }
-    })
+    resultado.or_else(|erro| if erro.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(erro) })
 }

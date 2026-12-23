@@ -18,16 +18,8 @@ pub use reqwest::Url;
 
 /// `PUXA_DIR`, ou a pasta de dados do sistema para o Puxa. `None` se o sistema não diz qual é.
 pub fn pasta_de_dados() -> Option<PathBuf> {
-    let escolhida = std::env::var_os("PUXA_DIR")
-        .filter(|pasta| !pasta.is_empty())
-        .map(PathBuf::from);
-    escolhida.or_else(|| {
-        Some(
-            directories::ProjectDirs::from("", "", "puxa")?
-                .data_dir()
-                .to_owned(),
-        )
-    })
+    let escolhida = std::env::var_os("PUXA_DIR").filter(|pasta| !pasta.is_empty()).map(PathBuf::from);
+    escolhida.or_else(|| Some(directories::ProjectDirs::from("", "", "puxa")?.data_dir().to_owned()))
 }
 
 /// Nenhuma mudança sob estas travas para no meio, então o valor segue bom depois de um pânico.

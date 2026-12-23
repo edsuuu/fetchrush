@@ -40,39 +40,17 @@ impl Mapa {
         let trechos = (0..quantidade)
             .map(|indice| {
                 let inicio = indice * tamanho;
-                let fim = if indice + 1 == quantidade {
-                    total
-                } else {
-                    inicio + tamanho
-                };
-                Trecho {
-                    inicio,
-                    posicao: inicio,
-                    recebido: inicio,
-                    fim,
-                    ativo: false,
-                }
+                let fim = if indice + 1 == quantidade { total } else { inicio + tamanho };
+                Trecho { inicio, posicao: inicio, recebido: inicio, fim, ativo: false }
             })
             .collect();
-        Some(Self {
-            trechos,
-            total: Some(total),
-        })
+        Some(Self { trechos, total: Some(total) })
     }
 
     /// Um trecho só, do começo ao fim. Sem tamanho conhecido, quem diz onde acaba é `encerrar`.
     pub fn fluxo_unico(total: Option<u64>) -> Self {
         let fim = total.unwrap_or(u64::MAX);
-        Self {
-            trechos: vec![Trecho {
-                inicio: 0,
-                posicao: 0,
-                recebido: 0,
-                fim,
-                ativo: false,
-            }],
-            total,
-        }
+        Self { trechos: vec![Trecho { inicio: 0, posicao: 0, recebido: 0, fim, ativo: false }], total }
     }
 
     /// Refaz o mapa do diário. `None` se as faixas não cobrem `[0, total)` exatamente.
@@ -81,8 +59,7 @@ impl Mapa {
         faixas.sort_unstable_by_key(|faixa| faixa.inicio);
         let mut coberto = 0;
         for faixa in &faixas {
-            let coerente =
-                faixa.inicio < faixa.fim && (faixa.inicio..=faixa.fim).contains(&faixa.posicao);
+            let coerente = faixa.inicio < faixa.fim && (faixa.inicio..=faixa.fim).contains(&faixa.posicao);
             if faixa.inicio != coberto || !coerente {
                 return None;
             }
@@ -93,32 +70,14 @@ impl Mapa {
         }
         let trechos = faixas
             .into_iter()
-            .map(
-                |Faixa {
-                     inicio,
-                     posicao,
-                     fim,
-                 }| Trecho {
-                    inicio,
-                    posicao,
-                    recebido: posicao,
-                    fim,
-                    ativo: false,
-                },
-            )
+            .map(|Faixa { inicio, posicao, fim }| Trecho { inicio, posicao, recebido: posicao, fim, ativo: false })
             .collect();
-        Some(Self {
-            trechos,
-            total: Some(total),
-        })
+        Some(Self { trechos, total: Some(total) })
     }
 
     /// Entrega a uma conexão livre um trecho parado que ainda não acabou.
     pub fn proximo(&mut self) -> Option<usize> {
-        let indice = self
-            .trechos
-            .iter()
-            .position(|trecho| !trecho.ativo && trecho.recebido < trecho.fim)?;
+        let indice = self.trechos.iter().position(|trecho| !trecho.ativo && trecho.recebido < trecho.fim)?;
         self.trechos[indice].ativo = true;
         Some(indice)
     }
@@ -158,11 +117,7 @@ impl Mapa {
     }
 
     pub fn completo(&self) -> bool {
-        self.total.is_some()
-            && self
-                .trechos
-                .iter()
-                .all(|trecho| trecho.posicao == trecho.fim)
+        self.total.is_some() && self.trechos.iter().all(|trecho| trecho.posicao == trecho.fim)
     }
 
     pub fn total(&self) -> Option<u64> {
@@ -170,28 +125,11 @@ impl Mapa {
     }
 
     pub fn baixados(&self) -> u64 {
-        self.trechos
-            .iter()
-            .map(|trecho| trecho.posicao - trecho.inicio)
-            .sum()
+        self.trechos.iter().map(|trecho| trecho.posicao - trecho.inicio).sum()
     }
 
     pub fn faixas(&self) -> Vec<Faixa> {
-        self.trechos
-            .iter()
-            .map(
-                |&Trecho {
-                     inicio,
-                     posicao,
-                     fim,
-                     ..
-                 }| Faixa {
-                    inicio,
-                    posicao,
-                    fim,
-                },
-            )
-            .collect()
+        self.trechos.iter().map(|&Trecho { inicio, posicao, fim, .. }| Faixa { inicio, posicao, fim }).collect()
     }
 }
 
@@ -202,16 +140,12 @@ mod testes {
     const MIB: u64 = 1024 * 1024;
 
     fn cortes(mapa: &Mapa) -> Vec<(u64, u64)> {
-        mapa.faixas()
-            .iter()
-            .map(|faixa| (faixa.inicio, faixa.fim))
-            .collect()
+        mapa.faixas().iter().map(|faixa| (faixa.inicio, faixa.fim)).collect()
     }
 
     #[test]
     fn quantidade_de_trechos_acompanha_o_tamanho() {
-        let quantidade =
-            |total, conexoes| Mapa::em_trechos(total, conexoes).map(|mapa| mapa.faixas().len());
+        let quantidade = |total, conexoes| Mapa::em_trechos(total, conexoes).map(|mapa| mapa.faixas().len());
 
         assert_eq!(quantidade(0, 8), None);
         assert_eq!(quantidade(1, 8), Some(1));
@@ -258,11 +192,7 @@ mod testes {
 
     #[test]
     fn restaura_so_diario_que_cobre_o_arquivo() {
-        let faixa = |inicio, posicao, fim| Faixa {
-            inicio,
-            posicao,
-            fim,
-        };
+        let faixa = |inicio, posicao, fim| Faixa { inicio, posicao, fim };
 
         let mapa = Mapa::restaurar(100, &[faixa(50, 70, 100), faixa(0, 10, 50)]).unwrap();
         assert_eq!((mapa.baixados(), mapa.falta(0)), (30, Some((10, 50))));
@@ -296,9 +226,6 @@ mod testes {
     fn conexao_livre_recebe_trecho_parado_e_inacabado() {
         let mut mapa = Mapa::em_trechos(2 * MIB, 2).unwrap();
 
-        assert_eq!(
-            [mapa.proximo(), mapa.proximo(), mapa.proximo()],
-            [Some(0), Some(1), None]
-        );
+        assert_eq!([mapa.proximo(), mapa.proximo(), mapa.proximo()], [Some(0), Some(1), None]);
     }
 }

@@ -62,10 +62,7 @@ async fn insistir(
         let Some(espera) = tentativas.falhou(posicao, &rede.tempos) else {
             let recebidos = travar(mapa).baixados();
             return Err(Falha::Definitiva(match erro {
-                Erro::Interrompido => Erro::EntregouMenos {
-                    recebidos,
-                    anunciados: alvo.total,
-                },
+                Erro::Interrompido => Erro::EntregouMenos { recebidos, anunciados: alvo.total },
                 erro => erro,
             }));
         };
@@ -78,16 +75,11 @@ async fn pedir(rede: &Rede, alvo: &Alvo, posicao: u64, fim: u64) -> Result<Respo
     let pedido = intervalo(posicao, fim, Some(&alvo.validador))?;
     let resposta = rede.pedir(&rede.direto, &alvo.url, pedido).await?;
     match resposta.status() {
-        StatusCode::PARTIAL_CONTENT => {
-            match alvo
-                .validador
-                .julgar(&cabecalhos(&resposta), posicao, alvo.total)
-            {
-                Veredito::Aceita => Ok(resposta),
-                Veredito::Mudou => Err(Falha::Mudou),
-                Veredito::Recusa => Err(Falha::Definitiva(Erro::IntervaloErrado)),
-            }
-        }
+        StatusCode::PARTIAL_CONTENT => match alvo.validador.julgar(&cabecalhos(&resposta), posicao, alvo.total) {
+            Veredito::Aceita => Ok(resposta),
+            Veredito::Mudou => Err(Falha::Mudou),
+            Veredito::Recusa => Err(Falha::Definitiva(Erro::IntervaloErrado)),
+        },
         // 200 é o `If-Range` dizendo que o arquivo é outro; 416, que ele encolheu.
         StatusCode::OK | StatusCode::RANGE_NOT_SATISFIABLE => Err(Falha::Mudou),
         _ => Err(rede.recusar(&resposta)),
@@ -113,16 +105,9 @@ pub(crate) async fn receber(
         };
         let (posicao, cabem) = travar(mapa).receber(indice, dados.len());
         dados.truncate(cabem);
-        let bloco = Bloco {
-            indice,
-            posicao,
-            dados,
-        };
+        let bloco = Bloco { indice, posicao, dados };
         // A fila só fecha antes da hora se o escritor parou, e o erro dele é o que vale.
-        blocos
-            .send(bloco)
-            .await
-            .map_err(|_| Falha::Definitiva(Erro::Interno("o escritor parou")))?;
+        blocos.send(bloco).await.map_err(|_| Falha::Definitiva(Erro::Interno("o escritor parou")))?;
     }
     Ok(())
 }
@@ -142,34 +127,17 @@ mod testes {
         let servidor = Servidor::na_faixa();
         let conteudo = gerar(1, 200_000);
         // O servidor entrega devagar, para sempre haver leitura depois de cada espera.
-        servidor.publicar(
-            "/",
-            Modo {
-                conteudo: conteudo.clone(),
-                taxa: Some(400_000),
-                ..Modo::default()
-            },
-        );
+        servidor.publicar("/", Modo { conteudo: conteudo.clone(), taxa: Some(400_000), ..Modo::default() });
         let silencio = Duration::from_millis(250);
-        let rede = Rede::nova(&Tempos {
-            silencio,
-            ..Tempos::default()
-        })
-        .unwrap();
+        let rede = Rede::nova(&Tempos { silencio, ..Tempos::default() }).unwrap();
         let url = Url::parse(&servidor.url("/")).unwrap();
-        let resposta = rede
-            .pedir(&rede.direto, &url, HeaderMap::new())
-            .await
-            .unwrap();
+        let resposta = rede.pedir(&rede.direto, &url, HeaderMap::new()).await.unwrap();
         let mapa = Mutex::new(Mapa::fluxo_unico(Some(200_000)));
         let (blocos, mut fila) = tokio::sync::mpsc::channel(1);
 
         let lento = async {
             let mut lido = Vec::new();
-            for espera in [2 * silencio, 2 * silencio]
-                .into_iter()
-                .chain(std::iter::repeat(Duration::ZERO))
-            {
+            for espera in [2 * silencio, 2 * silencio].into_iter().chain(std::iter::repeat(Duration::ZERO)) {
                 let Some(Bloco { dados, .. }) = fila.recv().await else {
                     break;
                 };
@@ -178,11 +146,7 @@ mod testes {
             }
             lido
         };
-        let baixar = async {
-            receber(&rede, resposta, &mapa, 0, &blocos)
-                .await
-                .map(|()| drop(blocos))
-        };
+        let baixar = async { receber(&rede, resposta, &mapa, 0, &blocos).await.map(|()| drop(blocos)) };
         let (resultado, lido) = tokio::join!(baixar, lento);
 
         assert!(resultado.is_ok(), "{resultado:?}");

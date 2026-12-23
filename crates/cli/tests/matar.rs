@@ -22,9 +22,7 @@ struct Cena {
 
 impl Cena {
     fn nova() -> Self {
-        Self {
-            raiz: tempfile::Builder::new().prefix("puxa-").tempdir().unwrap(),
-        }
+        Self { raiz: tempfile::Builder::new().prefix("puxa-").tempdir().unwrap() }
     }
 
     fn destino(&self) -> PathBuf {
@@ -33,22 +31,15 @@ impl Cena {
 
     fn puxa(&self, caminho: &str) -> Processo {
         let mut comando = Command::new(env!("CARGO_BIN_EXE_puxa"));
-        comando
-            .args(["baixar", &SERVIDOR.url(caminho), "-o"])
-            .arg(self.destino());
+        comando.args(["baixar", &SERVIDOR.url(caminho), "-o"]).arg(self.destino());
         comando.env("PUXA_DIR", self.raiz.path().join("dados"));
-        comando
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        comando.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         Processo(comando.spawn().unwrap())
     }
 
     fn arquivos(&self) -> Vec<String> {
         let nomes = fs::read_dir(self.destino()).unwrap();
-        nomes
-            .map(|entrada| entrada.unwrap().file_name().into_string().unwrap())
-            .collect()
+        nomes.map(|entrada| entrada.unwrap().file_name().into_string().unwrap()).collect()
     }
 
     /// Bytes que o diário garante, somando os trechos.
@@ -63,10 +54,9 @@ impl Cena {
             return 0;
         };
         match diario.fase {
-            puxa_motor::diario::Fase::BaixandoTrechos { trechos, .. } => trechos
-                .iter()
-                .map(|trecho| trecho.posicao - trecho.inicio)
-                .sum(),
+            puxa_motor::diario::Fase::BaixandoTrechos { trechos, .. } => {
+                trechos.iter().map(|trecho| trecho.posicao - trecho.inicio).sum()
+            }
             _ => 0,
         }
     }
@@ -91,23 +81,9 @@ impl Processo {
             sleep(Duration::from_millis(20));
         };
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        self.0
-            .stdout
-            .take()
-            .unwrap()
-            .read_to_end(&mut stdout)
-            .unwrap();
-        self.0
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_end(&mut stderr)
-            .unwrap();
-        Output {
-            status,
-            stdout,
-            stderr,
-        }
+        self.0.stdout.take().unwrap().read_to_end(&mut stdout).unwrap();
+        self.0.stderr.take().unwrap().read_to_end(&mut stderr).unwrap();
+        Output { status, stdout, stderr }
     }
 }
 
@@ -128,11 +104,7 @@ fn esperar_ate(condicao: impl Fn() -> bool) {
 
 fn publicar(caminho: &str, tamanho: usize, taxa: usize) -> (Arc<[u8]>, Arc<Rota>) {
     let conteudo = gerar(tamanho as u64, tamanho);
-    let modo = Modo {
-        conteudo: Arc::clone(&conteudo),
-        taxa: Some(taxa as u64),
-        ..Modo::default()
-    };
+    let modo = Modo { conteudo: Arc::clone(&conteudo), taxa: Some(taxa as u64), ..Modo::default() };
     (conteudo, SERVIDOR.publicar(caminho, modo))
 }
 
@@ -150,10 +122,7 @@ fn criterio_07_morto_5_vezes_em_momentos_sorteados() {
         esperar_ate(|| rota.bytes() > bytes + 1);
         sleep(Duration::from_millis(200 + sorteio.proximo() % 1800));
         processo.matar();
-        assert!(
-            cena.no_diario() >= garantidos,
-            "a retomada perdeu progresso"
-        );
+        assert!(cena.no_diario() >= garantidos, "a retomada perdeu progresso");
         assert_eq!(cena.arquivos(), ["arquivo.bin.puxa"]);
         retomadas_com_progresso += usize::from(cena.no_diario() > 0);
     }
@@ -161,26 +130,12 @@ fn criterio_07_morto_5_vezes_em_momentos_sorteados() {
     let garantidos = cena.no_diario();
     let fim = cena.puxa("/c07/arquivo.bin").terminar();
 
-    assert!(
-        fim.status.success(),
-        "{}",
-        String::from_utf8_lossy(&fim.stderr)
-    );
-    assert_eq!(
-        sha256(&fs::read(cena.destino().join("arquivo.bin")).unwrap()),
-        sha256(&origem)
-    );
+    assert!(fim.status.success(), "{}", String::from_utf8_lossy(&fim.stderr));
+    assert_eq!(sha256(&fs::read(cena.destino().join("arquivo.bin")).unwrap()), sha256(&origem));
     assert_eq!(cena.arquivos(), ["arquivo.bin"]);
     assert!(retomadas_com_progresso > 0);
-    let pedidos: u64 = rota.intervalos()[antes + 1..]
-        .iter()
-        .map(|(inicio, fim)| fim - inicio + 1)
-        .sum();
-    assert_eq!(
-        pedidos,
-        64 * MIB as u64 - garantidos,
-        "pediu de novo o que o diário já garantia"
-    );
+    let pedidos: u64 = rota.intervalos()[antes + 1..].iter().map(|(inicio, fim)| fim - inicio + 1).sum();
+    assert_eq!(pedidos, 64 * MIB as u64 - garantidos, "pediu de novo o que o diário já garantia");
 }
 
 #[test]
@@ -189,40 +144,17 @@ fn criterio_35_depois_da_morte_pede_direto_ao_espelho_guardado() {
     let (origem, espelho) = publicar("/c35/a/arquivo.bin", 16 * MIB, MIB);
     let (_, outro) = publicar("/c35/b/arquivo.bin", 16 * MIB, MIB);
     outro.mudar(|modo| modo.etag = Some("\"outro\"".into()));
-    let redireciona = vec![
-        "/c35/a/arquivo.bin".to_owned(),
-        "/c35/b/arquivo.bin".to_owned(),
-    ];
-    let redirecionador = SERVIDOR.publicar(
-        "/c35/arquivo.bin",
-        Modo {
-            redireciona,
-            ..Modo::default()
-        },
-    );
+    let redireciona = vec!["/c35/a/arquivo.bin".to_owned(), "/c35/b/arquivo.bin".to_owned()];
+    let redirecionador = SERVIDOR.publicar("/c35/arquivo.bin", Modo { redireciona, ..Modo::default() });
 
     let processo = cena.puxa("/c35/arquivo.bin");
     esperar_ate(|| cena.no_diario() > 0);
     processo.matar();
     let fim = cena.puxa("/c35/arquivo.bin").terminar();
 
-    assert!(
-        fim.status.success(),
-        "{}",
-        String::from_utf8_lossy(&fim.stderr)
-    );
-    assert_eq!(
-        sha256(&fs::read(cena.destino().join("arquivo.bin")).unwrap()),
-        sha256(&origem)
-    );
-    assert_eq!(
-        (
-            redirecionador.pedidos(),
-            outro.pedidos(),
-            espelho.reinicios()
-        ),
-        (1, 0, 0)
-    );
+    assert!(fim.status.success(), "{}", String::from_utf8_lossy(&fim.stderr));
+    assert_eq!(sha256(&fs::read(cena.destino().join("arquivo.bin")).unwrap()), sha256(&origem));
+    assert_eq!((redirecionador.pedidos(), outro.pedidos(), espelho.reinicios()), (1, 0, 0));
 }
 
 #[test]
@@ -237,10 +169,7 @@ fn criterio_03_a_pessoa_fica_sabendo_que_nao_retoma() {
     let mensagens = String::from_utf8(fim.stderr).unwrap();
     assert!(mensagens.contains("não retoma"), "{mensagens}");
     let caminho = String::from_utf8(fim.stdout).unwrap();
-    assert_eq!(
-        caminho.trim_end(),
-        cena.destino().join("arquivo.bin").to_str().unwrap()
-    );
+    assert_eq!(caminho.trim_end(), cena.destino().join("arquivo.bin").to_str().unwrap());
 }
 
 #[test]
@@ -250,8 +179,5 @@ fn erro_sai_em_uma_linha_e_com_codigo_diferente_de_zero() {
     let fim = cena.puxa("/nao-existe").terminar();
 
     assert_eq!(fim.status.code(), Some(1));
-    assert_eq!(
-        String::from_utf8(fim.stderr).unwrap(),
-        "erro: o servidor respondeu com o código 404\n"
-    );
+    assert_eq!(String::from_utf8(fim.stderr).unwrap(), "erro: o servidor respondeu com o código 404\n");
 }

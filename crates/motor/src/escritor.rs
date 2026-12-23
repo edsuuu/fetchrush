@@ -31,10 +31,7 @@ pub(crate) fn iniciar(
     intervalo: Duration,
 ) -> (Sender<Bloco>, JoinHandle<io::Result<()>>) {
     let (blocos, fila) = mpsc::channel(FILA);
-    (
-        blocos,
-        spawn_blocking(move || escrever(arquivo, fila, &mapa, diario, intervalo)),
-    )
+    (blocos, spawn_blocking(move || escrever(arquivo, fila, &mapa, diario, intervalo)))
 }
 
 fn escrever(
@@ -45,12 +42,7 @@ fn escrever(
     intervalo: Duration,
 ) -> io::Result<()> {
     let mut gravado = Instant::now();
-    while let Some(Bloco {
-        indice,
-        posicao,
-        dados,
-    }) = fila.blocking_recv()
-    {
+    while let Some(Bloco { indice, posicao, dados }) = fila.blocking_recv() {
         arquivo.seek(SeekFrom::Start(posicao))?;
         arquivo.write_all(&dados)?;
         let acabou = travar(mapa).escrito(indice, posicao, dados.len());
@@ -81,11 +73,7 @@ pub(crate) fn criar(diario: &mut Diario, tamanho: u64) -> io::Result<File> {
         let parcial = diario.parcial();
         if !existe(&diario.pasta.join(numerado(&diario.nome, diario.numero))) && !existe(&parcial) {
             diario.gravar()?;
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(parcial)
-            {
+            match OpenOptions::new().write(true).create_new(true).open(parcial) {
                 Err(erro) if erro.kind() == ErrorKind::AlreadyExists => {}
                 criado => {
                     let arquivo = criado?;
@@ -107,9 +95,7 @@ pub(crate) fn reabrir(diario: &Diario, tamanho: u64) -> Option<File> {
 /// Dá o nome final ao arquivo completo.
 pub(crate) fn finalizar(arquivo: File, mut diario: Diario, tamanho: u64) -> Result<PathBuf, Erro> {
     if arquivo.metadata()?.len() != tamanho {
-        return Err(Erro::Interno(
-            "o arquivo completo não tem o tamanho esperado",
-        ));
+        return Err(Erro::Interno("o arquivo completo não tem o tamanho esperado"));
     }
     arquivo.sync_all()?;
     drop(arquivo);
@@ -117,14 +103,9 @@ pub(crate) fn finalizar(arquivo: File, mut diario: Diario, tamanho: u64) -> Resu
 }
 
 /// Fecha um download que morreu ao finalizar. `None` se não sobrou nem o `.puxa` nem o nome final.
-pub(crate) fn retomar_finalizacao(
-    mut diario: Diario,
-    nome_final: &str,
-    tamanho: u64,
-) -> io::Result<Option<PathBuf>> {
-    let tem_tamanho = |caminho: &Path| {
-        fs::metadata(caminho).is_ok_and(|dados| dados.is_file() && dados.len() == tamanho)
-    };
+pub(crate) fn retomar_finalizacao(mut diario: Diario, nome_final: &str, tamanho: u64) -> io::Result<Option<PathBuf>> {
+    let tem_tamanho =
+        |caminho: &Path| fs::metadata(caminho).is_ok_and(|dados| dados.is_file() && dados.len() == tamanho);
     let destino = diario.pasta.join(nome_final);
     if tem_tamanho(&destino) {
         ignorar_ausente(fs::remove_file(diario.parcial()))?;
@@ -143,10 +124,7 @@ fn publicar(diario: &mut Diario, tamanho: u64) -> io::Result<PathBuf> {
         let nome_final = numerado(&diario.nome, numero);
         let destino = diario.pasta.join(&nome_final);
         if !existe(&destino) {
-            diario.fase = Fase::Finalizando {
-                nome_final,
-                tamanho,
-            };
+            diario.fase = Fase::Finalizando { nome_final, tamanho };
             diario.gravar()?;
             match nomear(&parcial, &destino) {
                 Err(erro) if erro.kind() == ErrorKind::AlreadyExists => {}

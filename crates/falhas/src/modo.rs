@@ -104,45 +104,29 @@ pub(crate) struct Resposta {
 
 impl Resposta {
     pub fn vazia(status: u16, cabecalho: Option<String>) -> Self {
-        let cabecalhos = cabecalho
-            .into_iter()
-            .chain(["Content-Length: 0".to_owned()])
-            .collect();
-        Self {
-            status,
-            cabecalhos,
-            conteudo: Arc::from([]),
-            inicio: 0,
-            fim: 0,
-            lixo: 0,
-        }
+        let cabecalhos = cabecalho.into_iter().chain(["Content-Length: 0".to_owned()]).collect();
+        Self { status, cabecalhos, conteudo: Arc::from([]), inicio: 0, fim: 0, lixo: 0 }
     }
 }
 
 impl Modo {
     pub(crate) fn responder(&self, pedido: &Pedido, trocado: Option<&Troca>) -> Resposta {
-        let (conteudo, etag) = trocado.map_or((&self.conteudo, &self.etag), |troca| {
-            (&troca.conteudo, &troca.etag)
-        });
+        let (conteudo, etag) = trocado.map_or((&self.conteudo, &self.etag), |troca| (&troca.conteudo, &troca.etag));
         let real = conteudo.len() as u64;
         let anunciado = real + self.anuncia_a_mais;
 
-        let mut cabecalhos: Vec<String> = [
-            ("ETag", etag),
-            ("Last-Modified", &self.ultima_modificacao),
-            ("Date", &self.data),
-        ]
-        .into_iter()
-        .filter_map(|(nome, valor)| valor.as_ref().map(|valor| format!("{nome}: {valor}")))
-        .collect();
+        let mut cabecalhos: Vec<String> =
+            [("ETag", etag), ("Last-Modified", &self.ultima_modificacao), ("Date", &self.data)]
+                .into_iter()
+                .filter_map(|(nome, valor)| valor.as_ref().map(|valor| format!("{nome}: {valor}")))
+                .collect();
 
         let mesma_versao = pedido.if_range.as_ref().is_none_or(|validador| {
             !self.honra_if_range
                 || Some(validador) == etag.as_ref()
                 || Some(validador) == self.ultima_modificacao.as_ref()
         });
-        let aceita_intervalo =
-            !self.ignora_range && self.corpo == Corpo::ComTamanho && mesma_versao;
+        let aceita_intervalo = !self.ignora_range && self.corpo == Corpo::ComTamanho && mesma_versao;
         let Some((inicio, fim)) = pedido.intervalo.filter(|_| aceita_intervalo) else {
             cabecalhos.extend(match self.corpo {
                 Corpo::ComTamanho => Some(format!("Content-Length: {anunciado}")),
@@ -171,10 +155,7 @@ impl Modo {
             _ => anunciado.to_string(),
         };
         cabecalhos.push(format!("Content-Range: bytes {inicio}-{fim}/{total}"));
-        cabecalhos.push(format!(
-            "Content-Length: {}",
-            fim - inicio + 1 + self.entrega_a_mais
-        ));
+        cabecalhos.push(format!("Content-Length: {}", fim - inicio + 1 + self.entrega_a_mais));
         Resposta {
             status: 206,
             cabecalhos,
