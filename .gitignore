@@ -4,3 +4,7 @@
 *.diff.png
 *.new.png
 *.old.png
+# Dependências do teste da página.
+node_modules/
+# Downloads da demonstração do README.
+/baixados/
