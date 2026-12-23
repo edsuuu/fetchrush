@@ -1,0 +1,11 @@
+{
+  "name": "puxa-qa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "capturar": "node capturar.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
