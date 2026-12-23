@@ -29,7 +29,7 @@ export class Puxa {
             });
             recebido = await resposta.json();
         } catch {
-            throw new Error('o Puxa não respondeu nesta porta; ele está aberto?');
+            throw new Error('o Puxa não respondeu nesta porta (ele está aberto?)');
         }
         if (resposta.status === 401) {
             throw new Error('o token não confere; copie de novo para as opções da extensão');
