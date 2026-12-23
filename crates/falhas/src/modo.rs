@@ -173,8 +173,9 @@ impl Modo {
         }
 
         let sonda = (inicio, fim) == (0, 0);
-        let desvio = u64::from(self.content_range == ContentRange::InicioErrado && !sonda);
-        let (inicio, fim) = (inicio + desvio, fim.min(anunciado - 1) + desvio);
+        let ultimo = anunciado - 1;
+        let desvio = u64::from(self.content_range == ContentRange::InicioErrado && !sonda && inicio < ultimo);
+        let (inicio, fim) = (inicio + desvio, (fim.min(ultimo) + desvio).min(ultimo));
         let total = match self.content_range {
             ContentRange::SemTotal => "*".to_owned(),
             ContentRange::TotalErrado if !sonda => (anunciado + 1).to_string(),

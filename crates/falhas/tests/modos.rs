@@ -129,6 +129,7 @@ fn content_range_errado_poupa_a_sonda() {
 
     assert!(pedir("/inicio", &["Range: bytes=0-0"]).tem("Content-Range: bytes 0-0/1000"));
     assert!(pedir("/inicio", &["Range: bytes=10-19"]).tem("Content-Range: bytes 11-20/1000"));
+    assert!(pedir("/inicio", &["Range: bytes=990-999"]).tem("Content-Range: bytes 991-999/1000"));
     assert!(pedir("/total", &["Range: bytes=10-19"]).tem("Content-Range: bytes 10-19/1001"));
     assert!(pedir("/asterisco", &["Range: bytes=0-0"]).tem("Content-Range: bytes 0-0/*"));
 }
