@@ -383,3 +383,35 @@ async fn id_novo_nao_toma_o_diario_que_sobrou_de_outro() {
 
     assert_eq!(ids, [2]);
 }
+
+#[tokio::test]
+async fn pausar_tudo_remover_fila_e_o_que_os_comandos_recusam() {
+    let cena = Cena::nova();
+    let servico = abrir(&cena);
+    servico.salvar_fila(fila("Depois", 1, None)).unwrap();
+    servico.adicionar(vec![na_fila("/filas/a.bin", "Depois"), na_fila("/filas/b.bin", FILA_PRINCIPAL)]).unwrap();
+
+    servico.remover_fila("Depois").unwrap();
+    let foto = servico.foto();
+    assert_eq!(foto.downloads[0].fila.as_deref(), Some(FILA_PRINCIPAL));
+    assert_eq!(foto.downloads[0].situacao, Situacao::Pausado, "a fila estava parada: não começa sozinho");
+    assert_eq!(foto.downloads[1].situacao, Situacao::NaFila);
+    servico.pausar_tudo().unwrap();
+    assert!(servico.foto().downloads.iter().all(|download| download.situacao == Situacao::Pausado));
+
+    let antes = servico.foto();
+    let sai_da_pasta = Categoria { nome: "Fora".into(), extensoes: vec!["x".into()], pasta: "../fora".into() };
+    let mesma_hora = Agenda { parada: Some(agenda_da_madrugada().inicio), ..agenda_da_madrugada() };
+    let recusados = [
+        servico.remover_fila(FILA_PRINCIPAL),
+        servico.iniciar_fila("Depois"),
+        servico.salvar_fila(fila(" ", 1, None)),
+        servico.salvar_fila(fila("Zero", 0, None)),
+        servico.salvar_fila(fila("Iguais", 1, Some(mesma_hora))),
+        servico.mudar_categorias(vec![sai_da_pasta]),
+        servico.mudar_ajustes(Ajustes { conexoes: 17, ..antes.ajustes.clone() }),
+        servico.mudar_ajustes(Ajustes { pasta_padrao: Some("relativa".into()), ..antes.ajustes.clone() }),
+    ];
+    assert!(recusados.iter().all(|resultado| matches!(resultado, Err(Erro::Recusado(_)))), "{recusados:?}");
+    assert_eq!(servico.foto(), antes);
+}
