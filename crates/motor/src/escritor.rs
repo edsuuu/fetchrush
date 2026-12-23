@@ -8,7 +8,7 @@ use bytes::Bytes;
 use tokio::sync::mpsc::{self, Sender};
 use tokio::task::{JoinHandle, spawn_blocking};
 
-use crate::diario::{Diario, Fase, ignorar_ausente};
+use crate::diario::{Diario, Fase, se_existe};
 use crate::dominio::estado::Erro;
 use crate::dominio::nome::numerado;
 use crate::dominio::trechos::Mapa;
@@ -87,9 +87,11 @@ pub(crate) fn criar(diario: &mut Diario, tamanho: u64) -> io::Result<File> {
 }
 
 /// Abre o `.puxa` de uma retomada. `None` se ele não está lá com o tamanho certo.
-pub(crate) fn reabrir(diario: &Diario, tamanho: u64) -> Option<File> {
-    let arquivo = OpenOptions::new().write(true).open(diario.parcial()).ok()?;
-    (arquivo.metadata().ok()?.len() == tamanho).then_some(arquivo)
+pub(crate) fn reabrir(diario: &Diario, tamanho: u64) -> io::Result<Option<File>> {
+    let Some(arquivo) = se_existe(OpenOptions::new().write(true).open(diario.parcial()))? else {
+        return Ok(None);
+    };
+    Ok((arquivo.metadata()?.len() == tamanho).then_some(arquivo))
 }
 
 /// Dá o nome final ao arquivo completo.
@@ -104,14 +106,16 @@ pub(crate) fn finalizar(arquivo: File, mut diario: Diario, tamanho: u64) -> Resu
 
 /// Fecha um download que morreu ao finalizar. `None` se não sobrou nem o `.puxa` nem o nome final.
 pub(crate) fn retomar_finalizacao(mut diario: Diario, nome_final: &str, tamanho: u64) -> io::Result<Option<PathBuf>> {
-    let tem_tamanho =
-        |caminho: &Path| fs::metadata(caminho).is_ok_and(|dados| dados.is_file() && dados.len() == tamanho);
+    let tem_tamanho = |caminho: &Path| {
+        let dados = se_existe(fs::metadata(caminho))?;
+        Ok::<_, io::Error>(dados.is_some_and(|dados| dados.is_file() && dados.len() == tamanho))
+    };
     let destino = diario.pasta.join(nome_final);
-    if tem_tamanho(&destino) {
-        ignorar_ausente(fs::remove_file(diario.parcial()))?;
+    if tem_tamanho(&destino)? {
+        se_existe(fs::remove_file(diario.parcial()))?;
         return Ok(Some(destino));
     }
-    if tem_tamanho(&diario.parcial()) {
+    if tem_tamanho(&diario.parcial())? {
         return publicar(&mut diario, tamanho).map(Some);
     }
     Ok(None)
@@ -130,7 +134,7 @@ fn publicar(diario: &mut Diario, tamanho: u64) -> io::Result<PathBuf> {
                 Err(erro) if erro.kind() == ErrorKind::AlreadyExists => {}
                 resultado => {
                     resultado?;
-                    ignorar_ausente(fs::remove_file(&parcial))?;
+                    se_existe(fs::remove_file(&parcial))?;
                     return Ok(destino);
                 }
             }
@@ -182,7 +186,7 @@ mod testes {
 
         escrever(arquivo, fila, &Mutex::new(mapa), Some(diario), Duration::ZERO).unwrap();
 
-        let Fase::BaixandoTrechos { trechos, .. } = Diario::ler(&caminho).unwrap().fase else { panic!() };
+        let Fase::BaixandoTrechos { trechos, .. } = Diario::ler(&caminho).unwrap().unwrap().fase else { panic!() };
         assert_eq!(trechos, [Faixa { inicio: 0, posicao: 40, fim: 100 }]);
     }
 

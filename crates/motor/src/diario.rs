@@ -42,9 +42,10 @@ impl Diario {
     }
 
     /// `None` se não existe ou não dá para entender: nos dois casos o download recomeça.
-    pub fn ler(caminho: &Path) -> Option<Self> {
-        let diario: Self = serde_json::from_slice(&fs::read(caminho).ok()?).ok()?;
-        Some(Self { caminho: caminho.to_owned(), ..diario })
+    pub fn ler(caminho: &Path) -> io::Result<Option<Self>> {
+        let texto = se_existe(fs::read(caminho))?;
+        let diario = texto.and_then(|texto| serde_json::from_slice::<Self>(&texto).ok());
+        Ok(diario.map(|diario| Self { caminho: caminho.to_owned(), ..diario }))
     }
 
     /// Troca o arquivo inteiro de uma vez: quem lê vê o diário antigo ou o novo, nunca metade.
@@ -66,7 +67,7 @@ impl Diario {
         for entrada in fs::read_dir(&diarios)? {
             let caminho = entrada?.path();
             let deste = |diario: Self| diario.url == url.as_str() && diario.pasta == destino;
-            if caminho.extension().is_some_and(|fim| fim == "json") && Self::ler(&caminho).is_some_and(deste) {
+            if caminho.extension().is_some_and(|fim| fim == "json") && Self::ler(&caminho)?.is_some_and(deste) {
                 return Ok(caminho);
             }
         }
@@ -81,20 +82,60 @@ impl Diario {
     }
 
     pub fn apagar(caminho: &Path) -> io::Result<()> {
-        ignorar_ausente(fs::remove_file(caminho))
+        se_existe(fs::remove_file(caminho)).map(drop)
     }
 
     pub fn parcial(&self) -> PathBuf {
         self.pasta.join(format!("{}.puxa", numerado(&self.nome, self.numero)))
     }
 
+    /// Num disco desligado todo arquivo parece ausente. Só com a pasta no ar a falta do `.puxa` quer
+    /// dizer que ele foi apagado.
+    pub(crate) fn conferir_pasta(&self) -> io::Result<()> {
+        fs::metadata(&self.pasta).map(drop).map_err(|erro| {
+            let pasta = self.pasta.display();
+            let texto = format!(
+                "a pasta {pasta} não está acessível ({erro}); reconecte o disco ou, se ela foi apagada, recrie"
+            );
+            io::Error::new(erro.kind(), texto)
+        })
+    }
+
     /// Joga fora o que foi baixado. O diário sai por último: enquanto existe, alguém sabe do `.puxa`.
     pub(crate) fn descartar(&self) -> io::Result<()> {
-        ignorar_ausente(fs::remove_file(self.parcial()))?;
+        se_existe(fs::remove_file(self.parcial()))?;
+        self.conferir_pasta()?;
         Self::apagar(&self.caminho)
     }
 }
 
-pub(crate) fn ignorar_ausente(resultado: io::Result<()>) -> io::Result<()> {
-    resultado.or_else(|erro| if erro.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(erro) })
+/// `None` só quando o sistema diz que o arquivo não existe. Outro erro não prova que ele sumiu.
+pub(crate) fn se_existe<T>(resultado: io::Result<T>) -> io::Result<Option<T>> {
+    match resultado {
+        Err(erro) if erro.kind() == io::ErrorKind::NotFound => Ok(None),
+        resultado => resultado.map(Some),
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn descartar_com_a_pasta_fora_do_ar_mantem_o_diario() {
+        let raiz = tempfile::tempdir().unwrap();
+        let (caminho, pasta) = (raiz.path().join("1.json"), raiz.path().join("disco"));
+        let texto = String::new;
+        let diario =
+            Diario::novo(caminho.clone(), texto(), texto(), pasta.clone(), "x".into(), Fase::BaixandoFluxoUnico);
+        diario.gravar().unwrap();
+
+        let fora_do_ar = diario.descartar();
+
+        assert_eq!(fora_do_ar.unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert!(caminho.exists());
+        fs::create_dir(pasta).unwrap();
+        diario.descartar().unwrap();
+        assert!(!caminho.exists());
+    }
 }

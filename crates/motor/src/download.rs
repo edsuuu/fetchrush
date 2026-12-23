@@ -165,13 +165,17 @@ impl Tarefa<'_> {
 
     /// Decide pelo diário o que ainda serve. O que não serve sai do disco aqui.
     async fn retomar(&mut self) -> Result<Inicio, Erro> {
-        let Some(mut diario) = Diario::ler(&self.pedido.diario) else {
+        let Some(mut diario) = Diario::ler(&self.pedido.diario)? else {
             return Ok(Inicio::DoZero);
         };
         if diario.url != self.pedido.url.as_str() {
             return Err(Erro::Interno("o diário é de outro endereço"));
         }
         self.avisos.clone_from(&diario.avisos);
+        // Antes de abrir qualquer arquivo: um disco que volta no meio da conferência não pode ter o
+        // `.puxa` dado como ausente e apagado em seguida.
+        let guardado = diario.clone();
+        em_disco(move || guardado.conferir_pasta()).await?;
 
         match diario.fase.clone() {
             Fase::Finalizando { nome_final, tamanho } => {
@@ -184,7 +188,7 @@ impl Tarefa<'_> {
             Fase::BaixandoTrechos { total, validador, trechos } => {
                 let sobras = (
                     Mapa::restaurar(total, &trechos),
-                    escritor::reabrir(&diario, total),
+                    escritor::reabrir(&diario, total)?,
                     Url::parse(&diario.url_final),
                 );
                 if let (Some(mapa), Some(arquivo), Ok(url_final)) = sobras {

@@ -49,7 +49,7 @@ impl Cena {
         };
         let Some(diario) = pasta.find_map(|entrada| {
             let caminho = entrada.unwrap().path();
-            puxa_motor::diario::Diario::ler(&caminho)
+            puxa_motor::diario::Diario::ler(&caminho).unwrap()
         }) else {
             return 0;
         };

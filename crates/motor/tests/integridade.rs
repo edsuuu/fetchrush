@@ -70,6 +70,22 @@ impl Cena {
             no_prazo(async { tokio::join!(self.baixar_com(caminho, &tempos, &controle), pausa) }).await;
         assert!(matches!(resultado, Err(Erro::Pausado)), "devia pausar no meio: {resultado:?}");
     }
+
+    /// Roda com o disco externo desligado e liga de novo.
+    async fn sem_a_pasta(&self, caminho: &str) {
+        let guardada = self.raiz.path().join("desligado");
+        fs::rename(self.destino(), &guardada).unwrap();
+        self.erro_de_disco_mantem_o_diario(caminho).await;
+        assert!(!self.destino().exists(), "não é o Puxa que cria a pasta de um disco que sumiu");
+        fs::rename(guardada, self.destino()).unwrap();
+    }
+
+    async fn erro_de_disco_mantem_o_diario(&self, caminho: &str) {
+        let antes = fs::read(self.diario()).unwrap();
+        let resultado = self.baixar(caminho).await;
+        assert!(matches!(resultado, Err(Erro::Disco(_))), "{resultado:?}");
+        assert_eq!(fs::read(self.diario()).unwrap(), antes);
+    }
 }
 
 fn tempos() -> Tempos {
@@ -567,6 +583,71 @@ async fn parcial_que_sumiu_ou_encolheu_recomeca_do_zero() {
 }
 
 #[tokio::test]
+async fn pasta_fora_do_ar_da_erro_e_a_volta_continua_de_onde_parou() {
+    let cena = Cena::nova();
+    let (origem, rota) = publicar("/fora/arquivo.bin", 4 * MIB, |modo| modo.taxa = Some(MIB as u64));
+
+    cena.baixar_ate("/fora/arquivo.bin", 2 * MIB).await;
+    cena.sem_a_pasta("/fora/arquivo.bin").await;
+    let antes = rota.bytes();
+    let concluido = cena.baixar("/fora/arquivo.bin").await.unwrap();
+
+    sha_igual(&concluido.caminho, &origem);
+    assert_eq!(cena.arquivos(), ["arquivo.bin"]);
+    let baixados = rota.bytes() - antes;
+    assert!(baixados < 3 * MIB as u64, "baixou de novo o que já tinha: {baixados} bytes");
+}
+
+#[tokio::test]
+async fn pasta_fora_do_ar_ao_finalizar_nao_perde_o_arquivo_completo() {
+    let cena = Cena::nova();
+    let (origem, rota) = publicar("/fora-no-fim/nome.ext", 2 * MIB, |_| {});
+    let fim = cena.baixar("/fora-no-fim/nome.ext").await.unwrap().caminho;
+    fs::rename(&fim, cena.destino().join("nome.ext.puxa")).unwrap();
+    let pedidos = rota.pedidos();
+
+    cena.sem_a_pasta("/fora-no-fim/nome.ext").await;
+    let concluido = cena.baixar("/fora-no-fim/nome.ext").await.unwrap();
+
+    assert_eq!((concluido.caminho, rota.pedidos()), (fim.clone(), pedidos));
+    assert_eq!(cena.arquivos(), ["nome.ext"]);
+    sha_igual(&fim, &origem);
+}
+
+#[tokio::test]
+async fn parcial_que_nao_abre_nao_e_tratado_como_ausente() {
+    let cena = Cena::nova();
+    let (origem, rota) = publicar("/trancado/arquivo.bin", 4 * MIB, |modo| modo.taxa = Some(MIB as u64));
+    let parcial = cena.destino().join("arquivo.bin.puxa");
+
+    cena.baixar_ate("/trancado/arquivo.bin", 2 * MIB).await;
+    let liberado = fs::metadata(&parcial).unwrap().permissions();
+    let mut trancado = liberado.clone();
+    trancado.set_readonly(true);
+    fs::set_permissions(&parcial, trancado).unwrap();
+    cena.erro_de_disco_mantem_o_diario("/trancado/arquivo.bin").await;
+    fs::set_permissions(&parcial, liberado).unwrap();
+    let antes = rota.bytes();
+    let concluido = cena.baixar("/trancado/arquivo.bin").await.unwrap();
+
+    sha_igual(&concluido.caminho, &origem);
+    assert_eq!(cena.arquivos(), ["arquivo.bin"]);
+    assert!(rota.bytes() - antes < 3 * MIB as u64);
+}
+
+#[tokio::test]
+async fn diario_que_nao_abre_nao_e_tratado_como_ausente() {
+    let cena = Cena::nova();
+    let (_, rota) = publicar("/diario-trancado/arquivo.bin", MIB, |_| {});
+    fs::create_dir_all(cena.diario()).unwrap();
+
+    let resultado = cena.baixar("/diario-trancado/arquivo.bin").await;
+
+    assert!(matches!(resultado, Err(Erro::Disco(_))), "{resultado:?}");
+    assert_eq!((rota.pedidos(), cena.arquivos()), (0, vec![]));
+}
+
+#[tokio::test]
 async fn diario_nunca_promete_byte_que_nao_esta_no_arquivo() {
     let cena = Cena::nova();
     let (origem, _) = publicar("/diario/arquivo.bin", 8 * MIB, |modo| modo.taxa = Some(MIB as u64 / 2));
@@ -576,7 +657,7 @@ async fn diario_nunca_promete_byte_que_nao_esta_no_arquivo() {
         let mut conferidos = 0;
         while conferidos < 3 {
             sleep(Duration::from_millis(60)).await;
-            let Some(diario) = Diario::ler(&cena.diario()) else {
+            let Some(diario) = Diario::ler(&cena.diario()).unwrap() else {
                 continue;
             };
             let Fase::BaixandoTrechos { trechos, .. } = &diario.fase else {
