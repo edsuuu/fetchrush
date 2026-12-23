@@ -17,7 +17,7 @@ Nove tarefas. A T1 entrega o fio inteiro (endereço, trechos, disco, retomada, C
 
 - **Papel:** dev-back. **Modelo:** opus. **Effort:** xhigh. **Depende de:** nada.
 - **Arquivos:** `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.gitignore`, `crates/falhas/**`, `crates/motor/Cargo.toml`, `crates/motor/src/{lib,sonda,trecho,escritor,diario}.rs`, `crates/motor/src/dominio/{mod,trechos,validador,estado}.rs`, `crates/motor/tests/integridade.rs`, `crates/cli/**` (só `baixar`), `crates/cli/tests/matar.rs`, `crates/app/{Cargo.toml,src/main.rs}` (janela vazia, só para travar as dependências). A feature `tls` já nasce declarada em `falhas`, `motor`, `cli` e `app`; no `puxa-falhas`, `rcgen` e `tokio-rustls` são opcionais e ficam atrás dela.
-- **Resultado:** `puxa baixar <URL> -o <pasta>` baixa em trechos fixos e em fluxo único, retoma e obedece às regras I1 a I5 e I7 a I9 de `docs/arquitetura.md`. Entram aqui, porque são o que impede arquivo errado ou download sem fim:
+- **Resultado:** `puxa baixar <URL> -o <pasta>` baixa em trechos fixos e em fluxo único, retoma e obedece às regras I1 a I5 e I7 a I10 de `docs/arquitetura.md`. Entram aqui, porque são o que impede arquivo errado ou download sem fim:
   - sonda com todos os casos da tabela: total `*`, 200 sem `Content-Length`, 416 repetido sem `Range`, `Last-Modified` forte só com `Date` posterior (teste unitário em `dominio/validador`);
   - `clamp(N / 1 MiB, 1, conexões)` e mapa que nunca é vazio;
   - fluxo único com os três jeitos de acabar (tamanho, chunked, fechamento com aviso) e teto de 5 reinícios;

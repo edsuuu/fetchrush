@@ -55,7 +55,7 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
    - `Content-Encoding` diferente de `identity`: erro com o motivo, salvo quando o nome já termina na extensão daquela compressão (`gzip` e `x-gzip` com `.gz` e `.tgz`, `br` com `.br`, `zstd` com `.zst`). Nesse caso o servidor só rotulou errado um arquivo que já é comprimido, e os bytes são gravados como vieram (o `reqwest` sem as features de compressão não mexe neles).
 
    O nome sai do `Content-Disposition` ou do fim da URL e passa por `dominio::nome`. A categoria sai da extensão e define a pasta quando o usuário não escolheu outra.
-3. **Arquivo parcial.** `pasta/nome.ext.puxa`, criado com `create_new`. Com tamanho conhecido nasce com `N` bytes (esparso); sem tamanho nasce vazio e cresce. O nome é reservado procurando um livre entre `nome.ext` e `nome (1).ext`, olhando também os `.puxa`.
+3. **Arquivo parcial.** `pasta/nome.ext.puxa`, criado com `create_new`. Com tamanho conhecido nasce com `N` bytes (esparso); sem tamanho nasce vazio e cresce. O nome é reservado procurando um livre entre `nome.ext` e `nome (1).ext`, olhando o arquivo final, o `.puxa` e os diários dos outros downloads da mesma pasta (regra I10).
 4. **Trechos.** O mapa começa com `clamp(N / 1 MiB, 1, conexões)` trechos iguais: arquivo menor que 1 MiB tem um trecho, nunca zero. Um mapa vazio não existe; a função que cria o mapa recusa `N = 0`, que só chega pelo fluxo único. Cada conexão pede `Range: bytes=a-b` à URL final, com `If-Range: <validador>`, e confere a resposta antes de aceitar um byte:
    - 200: o arquivo mudou. Recomeço.
    - 206 com ETag ou `Last-Modified` diferente do guardado, ou total diferente: mudou. Recomeço.
@@ -71,7 +71,7 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
 7. **Fim.** Mapa completo e sem buraco e arquivo com `N` bytes (no fluxo único, o fim correto do passo 5), nesta ordem:
    1. `sync_all` no `.puxa`;
    2. o diário passa a dizer `finalizando`, com o nome final e o tamanho;
-   3. `std::fs::hard_link(.puxa, nome final)`. O link falha se o nome já existe; o `rename` sobrescreveria sem avisar, no Unix e no Windows. Nome ocupado: passa para `nome (1).ext`, volta ao item 2;
+   3. `std::fs::hard_link(.puxa, nome final)`. O link falha se o nome já existe; o `rename` sobrescreveria sem avisar, no Unix e no Windows. Nome ocupado ou reservado por outro diário: passa para `nome (1).ext`, volta ao item 2;
    4. apaga o `.puxa`;
    5. marca "concluído" no `estado.json` e apaga o diário.
    Onde o sistema de arquivos não aceita link (exFAT, FAT32), o item 3 vira conferir que o nome está livre e renomear. Aí sobra uma janela de milésimos, registrada como limite no README.
@@ -94,6 +94,7 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
 | I7 | Os trechos sempre cobrem `[0, N)` sem buraco nem sobreposição, e o mapa nunca é vazio. Teste de propriedade com 10.000 sequências sorteadas de dividir, avançar e terminar, com `N` de 1 byte para cima. |
 | I8 | Todos os pedidos de um download vão à mesma URL final, a que a sonda guardou. Respostas de endereços diferentes nunca se juntam num arquivo. |
 | I9 | Todo download termina: em "concluído" ou em "erro" com motivo. Conexão muda tem tempo limite, falha sem progresso tem teto, e o fluxo único tem teto de reinícios. |
+| I10 | Um nome numa pasta é de um diário só, mesmo que o arquivo não esteja lá: outro download pula para o próximo número, tanto ao criar o `.puxa` quanto ao dar o nome final. O `.puxa` nasce com o tamanho final, então, trocado por outro de mesmo nome e tamanho, a retomada não notaria. |
 
 Diário mais velho que o disco é seguro: ele afirma menos, e os bytes repetidos são regravados com o mesmo conteúdo, garantido pelo `If-Range`.
 
@@ -202,7 +203,7 @@ Limite registrado no README: dois `puxa baixar` ao mesmo tempo só com pastas de
 | Disco cheio ou sem permissão | "Erro" com o motivo do sistema; o diário fica coerente e a retomada funciona depois |
 | Processo morto | Diário e `.puxa` coerentes pela regra I1; retoma |
 | Falta de energia | Coberta pela ordem `sync_data` antes do diário. Não testada: só SIGKILL é testado |
-| Diário ilegível ou `.puxa` apagado | Recomeça do zero |
+| Diário ilegível ou `.puxa` apagado | Recomeça do zero. Outro download de mesmo nome não ocupa o lugar do `.puxa` apagado: sai como `nome (1).ext` |
 | `estado.json` ilegível | Carrega o `.bak`; se também falhar, guarda o arquivo como `estado.json.corrompido` e abre vazio. Nunca apaga |
 | Segunda instância | `adicionar` e `lista` usam a API; os outros comandos saem com código 3 e instrução; o app mostra "o Puxa já está aberto" e sai |
 | Porta da API ocupada | O app segue sem API e mostra o aviso em Ajustes |
