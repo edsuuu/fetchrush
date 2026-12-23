@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = ["crates/motor", "crates/falhas", "crates/cli", "crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[workspace.dependencies]
+puxa-motor = { path = "crates/motor", default-features = false }
+puxa-falhas = { path = "crates/falhas", default-features = false }
+
+bytes = "=1.12.2"
+chrono = { version = "=0.4.46", default-features = false, features = ["clock"] }
+clap = { version = "=4.6.10", features = ["derive"] }
+directories = "=6.0.0"
+eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "wgpu", "x11"] }
+egui_extras = { version = "=0.38.1", default-features = false }
+egui_kittest = { version = "=0.38.1", features = ["eframe", "snapshot", "wgpu"] }
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+getrandom = "=0.4.4"
+http-body-util = "=0.1.5"
+httpdate = "=1.0.4"
+hyper = { version = "=1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", features = ["tokio"] }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+percent-encoding = "=2.3.2"
+rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+reqwest = { version = "=0.13.5", default-features = false }
+rfd = "=0.18.0"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+subtle = "=2.6.1"
+tempfile = "=3.27.0"
+thiserror = "=2.0.22"
+tokio = { version = "=1.55.0", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+
+# Sem isto, os testes gastam o tempo conferindo SHA-256 sem otimização.
+[profile.dev.package.sha2]
+opt-level = 3

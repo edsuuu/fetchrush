@@ -1,0 +1,167 @@
+//! Servidor HTTP/1.1 que falha de propósito: corta, pendura, mente o tamanho e troca o arquivo no
+//! meio. Conta o que viu, para o teste afirmar o que o cliente pediu de verdade.
+//!
+//! Escuta só em `127.0.0.1` e atende um pedido por conexão.
+
+mod conexao;
+mod conteudo;
+mod modo;
+
+use std::collections::HashMap;
+use std::io;
+use std::net::TcpListener;
+use std::ops::RangeInclusive;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+pub use conteudo::{Sorteio, gerar, sha256};
+pub use modo::{ContentRange, Corpo, Modo, Troca};
+
+/// Portas dos testes. A 4260 é da API do Puxa e a 4269, da demonstração.
+const FAIXA: RangeInclusive<u16> = 4261..=4268;
+
+type Rotas = Arc<Mutex<HashMap<String, Arc<Rota>>>>;
+
+/// Primeira porta livre da faixa. Espera se todas estiverem ocupadas.
+pub fn escutar_na_faixa() -> TcpListener {
+    loop {
+        if let Some(escuta) = FAIXA
+            .into_iter()
+            .find_map(|porta| TcpListener::bind(("127.0.0.1", porta)).ok())
+        {
+            return escuta;
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Atende numa thread própria até o processo acabar: um servidor serve o binário de teste inteiro.
+pub struct Servidor {
+    porta: u16,
+    rotas: Rotas,
+}
+
+impl Servidor {
+    /// # Panics
+    ///
+    /// Se o sistema não deixar criar o servidor. É ferramenta de teste: não há o que recuperar.
+    pub fn na_faixa() -> Self {
+        Self::com(escutar_na_faixa()).expect("o servidor de falhas não subiu")
+    }
+
+    pub fn com(escuta: TcpListener) -> io::Result<Self> {
+        let porta = escuta.local_addr()?.port();
+        escuta.set_nonblocking(true)?;
+        let rotas = Rotas::default();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        let atendidas = Arc::clone(&rotas);
+        thread::spawn(move || runtime.block_on(aceitar(escuta, atendidas)));
+        Ok(Self { porta, rotas })
+    }
+
+    pub fn publicar(&self, caminho: &str, modo: Modo) -> Arc<Rota> {
+        let rota = Arc::new(Rota {
+            modo: Mutex::new(modo),
+            contagem: Mutex::default(),
+        });
+        travar(&self.rotas).insert(caminho.to_owned(), Arc::clone(&rota));
+        rota
+    }
+
+    pub fn porta(&self) -> u16 {
+        self.porta
+    }
+
+    pub fn url(&self, caminho: &str) -> String {
+        format!("http://127.0.0.1:{}{caminho}", self.porta)
+    }
+}
+
+async fn aceitar(escuta: TcpListener, rotas: Rotas) -> io::Result<()> {
+    let escuta = tokio::net::TcpListener::from_std(escuta)?;
+    loop {
+        let Ok((fluxo, _)) = escuta.accept().await else {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            continue;
+        };
+        let rotas = Arc::clone(&rotas);
+        // Cliente que desiste no meio é rotina aqui: o erro da conexão não interessa a ninguém.
+        tokio::spawn(async move { conexao::atender(fluxo, &rotas).await });
+    }
+}
+
+/// Um caminho publicado, com o modo de falhar e o que o servidor viu nele.
+pub struct Rota {
+    modo: Mutex<Modo>,
+    contagem: Mutex<Contagem>,
+}
+
+#[derive(Default)]
+struct Contagem {
+    pedidos: Vec<Registro>,
+    bytes: u64,
+    falhas: u64,
+    simultaneas: usize,
+    pico: usize,
+}
+
+struct Registro {
+    status: u16,
+    intervalo: Option<(u64, u64)>,
+    depois_da_troca: bool,
+}
+
+impl Rota {
+    /// Muda o modo com o servidor no ar. Respostas em andamento seguem como começaram.
+    pub fn mudar(&self, mudanca: impl FnOnce(&mut Modo)) {
+        mudanca(&mut travar(&self.modo));
+    }
+
+    pub fn pedidos(&self) -> usize {
+        travar(&self.contagem).pedidos.len()
+    }
+
+    /// Intervalos pedidos, na ordem de chegada, sem contar pedidos sem `Range`.
+    pub fn intervalos(&self) -> Vec<(u64, u64)> {
+        travar(&self.contagem)
+            .pedidos
+            .iter()
+            .filter_map(|pedido| pedido.intervalo)
+            .collect()
+    }
+
+    pub fn pedidos_depois_da_troca(&self) -> usize {
+        travar(&self.contagem)
+            .pedidos
+            .iter()
+            .filter(|pedido| pedido.depois_da_troca)
+            .count()
+    }
+
+    /// Quantas vezes o arquivo inteiro foi entregue de novo, sem contar a primeira.
+    pub fn reinicios(&self) -> usize {
+        travar(&self.contagem)
+            .pedidos
+            .iter()
+            .filter(|pedido| pedido.status == 200)
+            .count()
+            .saturating_sub(1)
+    }
+
+    pub fn bytes(&self) -> u64 {
+        travar(&self.contagem).bytes
+    }
+
+    /// Maior número de respostas em andamento ao mesmo tempo.
+    pub fn pico(&self) -> usize {
+        travar(&self.contagem).pico
+    }
+}
+
+fn travar<T>(trava: &Mutex<T>) -> MutexGuard<'_, T> {
+    trava.lock().unwrap_or_else(PoisonError::into_inner)
+}

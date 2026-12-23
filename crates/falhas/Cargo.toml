@@ -1,0 +1,22 @@
+[package]
+name = "puxa-falhas"
+description = "Servidor HTTP que falha de propósito, para testar e demonstrar o Puxa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["tls"]
+tls = ["dep:rcgen", "dep:tokio-rustls"]
+
+[dependencies]
+clap.workspace = true
+rcgen = { workspace = true, optional = true }
+sha2.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+tokio-rustls = { workspace = true, optional = true }
+
+[lints]
+workspace = true
