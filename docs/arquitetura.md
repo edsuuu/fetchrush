@@ -13,6 +13,7 @@ crates/motor     puxa-motor   biblioteca: tudo que baixa, guarda e agenda
     limite       balde de fichas (o instante entra como parâmetro)
     agenda       horário da fila -> ligar, desligar ou nada (a hora entra como parâmetro)
     estado       tipos: Download, Fila, Categoria, Ajustes, Estado, Erro
+  download       um download do começo ao fim: sonda, trechos ou fluxo único, recomeço, retomada e pausa
   sonda          primeiro pedido: descobre URL final, modo, tamanho, validador e nome
   trecho         uma conexão: pede o intervalo (ou o arquivo todo), confere a resposta, entrega blocos
   escritor       uma thread por download: escreve, avança posição, sincroniza, grava o diário

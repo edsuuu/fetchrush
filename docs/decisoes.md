@@ -53,3 +53,28 @@ Onde a correção adotada difere da sugerida, e por quê:
 | Retomada com URL final morta | Refazer pela original | Igual. Se a original levar a um espelho com validador diferente, recomeça do zero: não há como provar que é o mesmo arquivo |
 | CLI com trava ocupada | `baixar` e `remover` com erro | `servir` também. `remover` não ganhou rota na API: a v1 remove pela janela ou com a outra instância fechada |
 | Quadro de 16 ms | Gravar o número | Grava e falha acima de 16 ms de mediana. O que se mede é o passo do egui sem placa de vídeo, e isso está escrito |
+
+## T1: motor e CLI (23/12/2026)
+
+| Assunto | Decisão e motivo |
+|---|---|
+| `rust-toolchain.toml` | `stable`, com `rust-version = "1.97.1"` no `Cargo.toml`. Neste Mac o `stable` é a 1.97.1; escrever o número no arquivo faria o rustup baixar e instalar outra toolchain, o que as regras do programa não permitem. O CI pode fixar 1.97.1 |
+| Módulo `download` | Não estava na lista da T1. Junta os passos 2 a 9 de um download (sonda, trechos ou fluxo único, recomeço, retomada). O `servico` da T3 chama `puxa_motor::baixar` e cuida só de filas, estado e trava |
+| Quem apaga o diário | `baixar` conclui e deixa o diário em `finalizando`. Quem chama registra a conclusão e só então chama `Diario::apagar`. Se o motor apagasse, uma morte antes de o `estado.json` ser gravado baixaria tudo de novo |
+| Diário antes do `.puxa` | O nome vai para o diário e só depois o `.puxa` é criado. Na ordem inversa, uma morte entre os dois deixaria um `.puxa` que ninguém conhece |
+| O que o diário tem a mais | Endereço original, pasta, nome, número do `nome (1)` e avisos. A CLI acha o diário pelo endereço e pela pasta até a T3 trazer o `estado.json` |
+| Gravação a cada 1 s | Conferida a cada bloco escrito, sem relógio à parte. Com o servidor mudo, até 1 s de dados já escritos fica fora do diário: a mesma perda máxima de um relógio |
+| Mapa no fluxo único | É o mesmo `Mapa`, com um trecho só e, sem tamanho, fim em aberto até o servidor encerrar. O escritor e a foto não têm dois caminhos |
+| Duas posições por trecho | `recebido` (rede) e `posicao` (disco). O pedido seguinte e o descarte do excedente usam a primeira; o diário e a tela, a segunda. A divisão da T2 precisa cortar a partir de `recebido` |
+| Resposta 206 sem o validador guardado | Conta como mudança. A RFC deixa o servidor omitir o `Last-Modified` quando há `If-Range`, mas aí não há como provar que é o mesmo arquivo. Depois de 3 recomeços, fluxo único |
+| Motivo do erro no fluxo único | Se o servidor informou o tamanho e todas as tentativas pararam no mesmo byte: "entregou menos do que anunciou". Nos outros casos, o motivo da última falha. Um servidor que corta sempre em 300 KiB cai no primeiro: visto daqui, é igual a mentir o tamanho |
+| Redirecionamento na URL final | Os pedidos depois da sonda não seguem redirecionamento. URL final que passou a redirecionar conta como morta, e a retomada volta à original |
+| `dominio/nome.rs` já na T1 | Mínimo: fim da URL reduzido a um componente e a 200 bytes. Gravar com um nome sem tratar, mesmo por uma tarefa, deixaria `..%2F` sair da pasta. `Content-Disposition`, nomes reservados do Windows e categorias são da T2 |
+| Usuário e senha na URL | Recusados já na T1, porque o endereço vai para o diário e senha não vai para arquivo |
+| Ctrl-C | Por enquanto mata o processo, e rodar de novo retoma do diário. A pausa limpa pela CLI é da T3; o motor já tem `Controle::pausar` |
+| Critério 37, limite de velocidade | O balde de fichas é da T2. A T1 prova a mesma regra com a fila do disco lenta: a espera passa do prazo de silêncio e a conexão não cai |
+| `rustfmt.toml` | Linha de 120 colunas. Com as 100 do padrão, assinaturas e asserções curtas quebravam em cinco linhas |
+| Servidor de exemplo | `puxa-falhas` também é um binário pequeno: porta, nome, tamanho, taxa, corte e "ignora Range". Mostra o endereço e o SHA-256. É o que a demonstração do README usa |
+| Vaga do `puxa-falhas` | Uma resposta deixa de contar como simultânea antes do último byte, não depois. O cliente que recebe esse byte já abre a próxima conexão, e contar depois acusava duas conexões onde havia uma: o teste do critério 8 falhava de vez em quando |
+| Servidor fora do ar | A sonda usa a mesma regra de tentativas dos trechos (0,5 s dobrando até 30 s). Com a conexão recusada, a CLI leva cerca de 1 min para desistir. Quem quer desistir antes usa Ctrl-C |
+| Dependências sem uso ainda | `egui_extras` e `image` no app (tabela e `--print`), `chrono`, `getrandom`, `hyper`, `hyper-util`, `http-body-util` e `subtle` no motor, `reqwest` na CLI: declaradas para o `Cargo.lock` não mudar até a T9 |
