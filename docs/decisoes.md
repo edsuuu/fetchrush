@@ -114,6 +114,8 @@ Onde a correção adotada difere da sugerida, e por quê:
 | `puxa baixar` | Cuida só dos endereços pedidos, um por vez. O que está pendente nas filas não começa junto. Um que falha não impede os seguintes, e o código de saída é 1 |
 | Rodar `baixar` de novo | Continua o item de mesmo endereço e pasta que não terminou. Se ele estava numa fila, sai dela |
 | `--conexoes` | Sem a opção, vale o número dos ajustes, o mesmo da janela |
+| Argumento errado | Uma linha `erro: ...; veja puxa --help`, código 2. Ajuda e versão saem como o `clap` as escreve, em inglês. No `baixar` e no `adicionar`, um endereço malformado recusa o comando inteiro, antes de qualquer download |
+| Saída fechada por quem lê | A linha de comando não usa `println!` nem `eprintln!` (o `clippy` recusa): o download segue mesmo com `\| head` |
 | Mensagem com a trava ocupada | Igual para todos os comandos e sem sugerir `puxa adicionar`, que enquanto não há API também sai com código 3. A sugestão entra com a API (T6) |
 | Ctrl-C | No `baixar`, o download fica "pausado" e o código é 130. No `servir`, o que estava andando fica "na fila", volta sozinho na próxima abertura e o código é 0; com `--ate-concluir`, 130. `SIGTERM` não é tratado: mata o processo e o diário retoma |
 | Agenda | Só age quando a janela muda, para não desfazer o que a pessoa ligou ou parou à mão. Ao abrir: dentro da janela liga; fora, com hora de parada, desliga. Sem parada, a janela vai até o fim do dia. A de data única é apagada depois de passar |

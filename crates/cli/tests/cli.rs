@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, LazyLock};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant, SystemTime};
@@ -36,12 +36,16 @@ impl Cena {
         self.raiz.path().join("dados")
     }
 
-    fn iniciar(&self, argumentos: &[&str]) -> Processo {
+    fn comando(&self, argumentos: &[&str]) -> Command {
         let mut comando = Command::new(env!("CARGO_BIN_EXE_puxa"));
         // A pasta atual é a da cena: um `-o` esquecido não escreve fora dela.
         comando.args(argumentos).current_dir(self.raiz.path()).env("PUXA_DIR", self.dados());
         comando.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut filho = comando.spawn().unwrap();
+        comando
+    }
+
+    fn iniciar(&self, argumentos: &[&str]) -> Processo {
+        let mut filho = self.comando(argumentos).spawn().unwrap();
         // Lidos à parte: um processo com o cano cheio nunca terminaria.
         let stdout = ler(filho.stdout.take().unwrap());
         let stderr = ler(filho.stderr.take().unwrap());
@@ -50,6 +54,13 @@ impl Cena {
 
     fn puxa(&self, argumentos: &[&str]) -> Output {
         self.iniciar(argumentos).terminar()
+    }
+
+    /// Roda com a saída e o erro já sem leitor, como num `| head` que terminou.
+    fn puxa_sem_leitor(&self, argumentos: &[&str]) -> ExitStatus {
+        let mut filho = self.comando(argumentos).spawn().unwrap();
+        drop((filho.stdout.take(), filho.stderr.take()));
+        Processo { filho, stdout: None, stderr: None }.esperar()
     }
 
     fn lista(&self) -> Vec<Value> {
@@ -94,15 +105,19 @@ impl Processo {
         self.filho.try_wait().unwrap().is_none()
     }
 
-    fn terminar(mut self) -> Output {
+    fn esperar(&mut self) -> ExitStatus {
         let comeco = Instant::now();
-        let status = loop {
+        loop {
             if let Some(status) = self.filho.try_wait().unwrap() {
-                break status;
+                return status;
             }
             assert!(comeco.elapsed() < PRAZO, "o puxa não terminou no prazo");
             sleep(Duration::from_millis(10));
-        };
+        }
+    }
+
+    fn terminar(mut self) -> Output {
+        let status = self.esperar();
         let juntar = |linha: Option<thread::JoinHandle<Vec<u8>>>| linha.unwrap().join().unwrap();
         Output { status, stdout: juntar(self.stdout.take()), stderr: juntar(self.stderr.take()) }
     }
@@ -307,7 +322,7 @@ fn erro_sai_com_codigo_1_em_uma_linha_e_os_outros_enderecos_seguem() {
     let uma_linha = |argumentos: &[&str], esperado: &str| {
         let fim = cena.puxa(argumentos);
         assert_eq!(fim.status.code(), Some(1), "{argumentos:?}");
-        assert_eq!(texto(&fim.stderr).lines().last().unwrap(), esperado, "{argumentos:?}");
+        assert_eq!(texto(&fim.stderr), format!("{esperado}\n"), "{argumentos:?}");
     };
 
     let fim = cena.puxa(&["baixar", "ftp://127.0.0.1/x", &ruim, &ok, "-o", "destino"]);
@@ -320,4 +335,57 @@ fn erro_sai_com_codigo_1_em_uma_linha_e_os_outros_enderecos_seguem() {
     uma_linha(&["adicionar", &ok, "--fila", "Nenhuma"], "erro: não há fila chamada Nenhuma");
     assert!(cena.puxa(&["adicionar", &ruim, "-o", "destino"]).status.success());
     uma_linha(&["servir", "--ate-concluir"], "erro: download 3: o servidor respondeu com o código 404");
+}
+
+#[test]
+fn criterio_24_argumento_errado_sai_em_uma_linha() {
+    let cena = Cena::nova();
+    let url = "http://127.0.0.1:9/a";
+    let casos: [(&[&str], &str); 8] = [
+        (
+            &["baixar", "nao-e-url"],
+            "'nao-e-url' não serve em <URLS>...: não é um endereço completo, como https://exemplo.org/arquivo",
+        ),
+        (&["baixar", "--conexoes", "99", url], "'99' não serve em --conexoes <CONEXOES>: use de 1 a 16"),
+        (&["remover", "a\nb"], "'a b' não serve em <ID>: use o número que aparece no `puxa lista`"),
+        (&["baixar"], "faltou <URLS>..."),
+        (&["baixar", url, "--conexoes"], "falta o valor de --conexoes <CONEXOES>"),
+        (&["lista", "--nada"], "o puxa não conhece --nada"),
+        (&["nada"], "o puxa não conhece nada"),
+        (&["lista", "--json=1"], "não entendi o comando"),
+    ];
+    for (argumentos, esperado) in casos {
+        let fim = cena.puxa(argumentos);
+
+        assert_eq!(fim.status.code(), Some(2), "{argumentos:?}");
+        assert_eq!(texto(&fim.stderr), format!("erro: {esperado}; veja puxa --help\n"), "{argumentos:?}");
+        assert_eq!(texto(&fim.stdout), "", "{argumentos:?}");
+    }
+    assert!(!cena.dados().exists(), "argumento errado não chega à pasta de dados");
+
+    for argumentos in [["--help"], ["--version"]] {
+        let fim = cena.puxa(&argumentos);
+        assert!(fim.status.success() && !fim.stdout.is_empty(), "{argumentos:?}");
+    }
+    assert!(texto(&cena.puxa(&[]).stderr).contains("Usage: puxa"));
+}
+
+#[test]
+fn quem_le_fechar_o_cano_nao_derruba_o_download() {
+    let cena = Cena::nova();
+    publicar("/cano/a.bin", KIB, MIB);
+    let (origem, _) = publicar("/cano/b.bin", 2 * MIB, 4 * MIB);
+    publicar("/cano/c.bin", KIB, MIB);
+    let [a, b, c, ruim] = ["a.bin", "b.bin", "c.bin", "nao-existe"].map(|nome| SERVIDOR.url(&format!("/cano/{nome}")));
+    assert!(cena.puxa(&["adicionar", &ruim, &a, &b, "-o", "destino"]).status.success());
+
+    // Um conclui e outro falha enquanto o maior ainda anda: cada um tenta escrever num cano fechado.
+    assert_eq!(cena.puxa_sem_leitor(&["servir", "--ate-concluir"]).code(), Some(1));
+
+    let situacoes: Vec<_> = cena.lista().iter().map(|download| download["situacao"]["tipo"].clone()).collect();
+    assert_eq!(situacoes, ["erro", "concluido", "concluido"]);
+    assert_eq!(sha256(&fs::read(cena.destino().join("b.bin")).unwrap()), sha256(&origem));
+
+    assert_eq!(cena.puxa_sem_leitor(&["baixar", &ruim, &c, "-o", "destino"]).code(), Some(1));
+    assert!(cena.destino().join("c.bin").exists(), "o endereço seguinte foi baixado");
 }

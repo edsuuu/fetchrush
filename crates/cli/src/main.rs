@@ -1,5 +1,11 @@
+//! A linha de comando do Puxa.
+
+// `println!` derruba o processo quando quem lê fecha o cano: use `escrever` e `avisar`.
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
 mod servir;
 
+use std::error::Error as _;
 use std::io::{IsTerminal, Write, stderr, stdout};
 use std::num::NonZeroU64;
 use std::path::{PathBuf, absolute};
@@ -7,6 +13,7 @@ use std::pin::pin;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use clap::error::{ContextKind, ErrorKind};
 use clap::{Parser, Subcommand};
 use puxa_motor::dominio::estado::{Download, FILA_PRINCIPAL, Situacao, Tempos};
 use puxa_motor::{CONEXOES, Erro, Novo, Servico, Url};
@@ -28,7 +35,7 @@ struct Argumentos {
 enum Comando {
     /// Baixa agora e termina quando o arquivo está pronto. Rodar de novo retoma.
     Baixar {
-        #[arg(required = true)]
+        #[arg(required = true, value_parser = ler_url)]
         urls: Vec<Url>,
         /// Pasta onde o arquivo fica.
         #[arg(short = 'o', long, default_value = ".")]
@@ -48,7 +55,7 @@ enum Comando {
     },
     /// Põe na fila, sem baixar. Quem baixa é o `puxa servir` ou o aplicativo.
     Adicionar {
-        #[arg(required = true)]
+        #[arg(required = true, value_parser = ler_url)]
         urls: Vec<Url>,
         #[arg(long, default_value = FILA_PRINCIPAL)]
         fila: String,
@@ -63,6 +70,7 @@ enum Comando {
     },
     /// Tira um download da lista. Arquivo concluído não é apagado.
     Remover {
+        #[arg(value_parser = ler_id)]
         id: u64,
         /// Apaga também o arquivo pela metade.
         #[arg(long)]
@@ -74,6 +82,14 @@ enum Comando {
         #[arg(long)]
         ate_concluir: bool,
     },
+}
+
+fn ler_url(texto: &str) -> Result<Url, String> {
+    Url::parse(texto).map_err(|_| "não é um endereço completo, como https://exemplo.org/arquivo".to_owned())
+}
+
+fn ler_id(texto: &str) -> Result<u64, String> {
+    texto.parse().map_err(|_| "use o número que aparece no `puxa lista`".to_owned())
 }
 
 fn ler_conexoes(texto: &str) -> Result<usize, String> {
@@ -94,17 +110,50 @@ fn ler_limite(texto: &str) -> Result<NonZeroU64, String> {
 }
 
 fn main() -> ExitCode {
-    let comando = Argumentos::parse().comando;
+    let comando = match Argumentos::try_parse() {
+        Ok(argumentos) => argumentos.comando,
+        Err(erro) => return recusar(&erro),
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
     let resultado = runtime.map_err(Erro::from).and_then(|runtime| runtime.block_on(executar(comando)));
     resultado.unwrap_or_else(|erro| {
         if matches!(erro, Erro::Ocupado) {
-            eprintln!("erro: {erro}; feche a outra instância ou espere ela terminar");
+            avisar(&format!("erro: {erro}; feche a outra instância ou espere ela terminar"));
             return ExitCode::from(OCUPADO);
         }
-        eprintln!("erro: {erro}");
+        avisar(&format!("erro: {erro}"));
         ExitCode::FAILURE
     })
+}
+
+/// Ajuda e versão saem como o `clap` as escreve. Argumento errado vira uma linha.
+fn recusar(erro: &clap::Error) -> ExitCode {
+    if !erro.use_stderr() || erro.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
+        let _ = erro.print();
+    } else {
+        avisar(&format!("erro: {}; veja puxa --help", motivo(erro)));
+    }
+    ExitCode::from(u8::try_from(erro.exit_code()).unwrap_or(1))
+}
+
+fn motivo(erro: &clap::Error) -> String {
+    // O que a pessoa digitou pode trazer quebra de linha.
+    let parte = |qual| erro.get(qual).map(|parte| parte.to_string().replace(char::is_control, " "));
+    let argumento = parte(ContextKind::InvalidArg).unwrap_or_default();
+    let valor = parte(ContextKind::InvalidValue).unwrap_or_default();
+    match erro.kind() {
+        ErrorKind::ValueValidation => {
+            let porque = erro.source().map(ToString::to_string).unwrap_or_default();
+            format!("'{valor}' não serve em {argumento}: {porque}")
+        }
+        ErrorKind::InvalidValue if valor.is_empty() => format!("falta o valor de {argumento}"),
+        ErrorKind::MissingRequiredArgument => format!("faltou {argumento}"),
+        ErrorKind::UnknownArgument => format!("o puxa não conhece {argumento}"),
+        ErrorKind::InvalidSubcommand => {
+            format!("o puxa não conhece {}", parte(ContextKind::InvalidSubcommand).unwrap_or_default())
+        }
+        _ => "não entendi o comando".to_owned(),
+    }
 }
 
 /// A trava vem antes de tudo: com outra instância aberta, nenhum comando mexe na pasta de dados.
@@ -161,7 +210,7 @@ async fn baixar(servico: &Servico, pedidos: Vec<Novo>, json: bool) -> Result<Exi
         let id = match servico.comecar(pedido) {
             Ok(id) => id,
             Err(erro) => {
-                eprintln!("erro: {erro}");
+                avisar(&format!("erro: {erro}"));
                 codigo = ExitCode::FAILURE;
                 continue;
             }
@@ -178,18 +227,18 @@ async fn baixar(servico: &Servico, pedidos: Vec<Novo>, json: bool) -> Result<Exi
             }
             let terminou = matches!(download.situacao, Situacao::Concluido { .. } | Situacao::Erro { .. });
             if terminou && anunciado && stderr().is_terminal() {
-                eprintln!();
+                avisar("");
             }
             match download.situacao {
                 Situacao::Concluido { caminho } => {
                     if !json {
-                        download.avisos.iter().for_each(|aviso| eprintln!("aviso: {aviso}"));
+                        download.avisos.iter().for_each(|aviso| avisar(&format!("aviso: {aviso}")));
                         escrever(&caminho.display().to_string());
                     }
                     break;
                 }
                 Situacao::Erro { motivo } => {
-                    eprintln!("erro: {motivo}");
+                    avisar(&format!("erro: {motivo}"));
                     codigo = ExitCode::FAILURE;
                     break;
                 }
@@ -200,9 +249,9 @@ async fn baixar(servico: &Servico, pedidos: Vec<Novo>, json: bool) -> Result<Exi
                     servico.pausar(id)?;
                     servico.encerrar().await?;
                     if anunciado && stderr().is_terminal() {
-                        eprintln!();
+                        avisar("");
                     }
-                    eprintln!("erro: pausado; rode o mesmo comando para continuar");
+                    avisar("erro: pausado; rode o mesmo comando para continuar");
                     return Ok(ExitCode::from(INTERROMPIDO));
                 }
                 () = tokio::time::sleep(Duration::from_millis(250)) => {}
@@ -217,6 +266,11 @@ fn escrever(linha: &str) {
     let _ = writeln!(stdout(), "{linha}");
 }
 
+/// O mesmo para o erro (`2>&1 | head`).
+fn avisar(linha: &str) {
+    let _ = writeln!(stderr(), "{linha}");
+}
+
 /// Diz uma vez como o download começou e, no terminal, atualiza o andamento na mesma linha.
 fn mostrar(download: &Download, anunciado: bool) -> bool {
     let conectou = matches!(download.situacao, Situacao::Baixando | Situacao::Concluido { .. });
@@ -224,10 +278,10 @@ fn mostrar(download: &Download, anunciado: bool) -> bool {
         return anunciado;
     };
     if !anunciado {
-        eprintln!("{nome}: {}", como_comecou(retoma, download.trechos.len()));
+        avisar(&format!("{nome}: {}", como_comecou(retoma, download.trechos.len())));
     }
     if stderr().is_terminal() {
-        eprint!("\r\x1b[K{}", andamento(download));
+        let _ = write!(stderr(), "\r\x1b[K{}", andamento(download));
     }
     true
 }

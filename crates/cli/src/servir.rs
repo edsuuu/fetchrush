@@ -16,7 +16,7 @@ pub async fn servir(servico: &Servico, ate_concluir: bool) -> Result<ExitCode, E
     let mut queixa = String::new();
     let mut falhou = false;
     if !ate_concluir {
-        eprintln!("servindo; Ctrl-C para encerrar");
+        crate::avisar("servindo; Ctrl-C para encerrar");
     }
     loop {
         match servico.passo() {
@@ -25,7 +25,7 @@ pub async fn servir(servico: &Servico, ate_concluir: bool) -> Result<ExitCode, E
             Err(erro) if erro.to_string() != queixa => {
                 queixa = erro.to_string();
                 falhou = true;
-                eprintln!("erro: {queixa}");
+                crate::avisar(&format!("erro: {queixa}"));
             }
             Err(_) => {}
         }
@@ -34,10 +34,12 @@ pub async fn servir(servico: &Servico, ate_concluir: bool) -> Result<ExitCode, E
                 continue;
             }
             match situacao {
-                Situacao::Concluido { caminho } => println!("download {id} concluído: {}", caminho.display()),
+                Situacao::Concluido { caminho } => {
+                    crate::escrever(&format!("download {id} concluído: {}", caminho.display()));
+                }
                 Situacao::Erro { motivo } => {
                     falhou = true;
-                    eprintln!("erro: download {id}: {motivo}");
+                    crate::avisar(&format!("erro: download {id}: {motivo}"));
                 }
                 _ => {}
             }
