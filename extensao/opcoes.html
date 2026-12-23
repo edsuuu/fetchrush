@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Puxa: opções da extensão</title>
+    <style>
+        :root { color-scheme: dark light; --fundo: #0e0e0e; --superficie: #171717; --borda: #6e6e6e; --texto: #f2f2f2; --texto-2: #a8a8a8; --destaque: #ff6a00; }
+        @media (prefers-color-scheme: light) {
+            :root { --fundo: #fafafa; --superficie: #fff; --borda: #767676; --texto: #141414; --texto-2: #5c5c5c; --destaque: #b84700; }
+        }
+        body { margin: 0 auto; max-width: 30rem; padding: 24px; background: var(--fundo); color: var(--texto); font: 14px/1.5 system-ui, sans-serif; }
+        h1 { font-size: 22px; margin: 0 0 16px; }
+        label { display: block; font-weight: 600; margin-top: 16px; }
+        input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; margin-top: 4px; padding: 8px; background: var(--superficie); color: var(--texto); border: 1px solid var(--borda); border-radius: 4px; font: 13px ui-monospace, monospace; }
+        input[type="checkbox"] { accent-color: #ff6a00; margin: 0 8px 0 0; }
+        small { display: block; color: var(--texto-2); margin-top: 4px; font-weight: 400; }
+        button { margin-top: 24px; padding: 8px 16px; background: #ff6a00; color: #0e0e0e; border: 0; border-radius: 4px; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+        :focus-visible { outline: 2px solid var(--destaque); outline-offset: 2px; }
+        output { display: block; margin-top: 16px; overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Puxa</h1>
+        <form id="opcoes">
+            <label for="porta">Porta</label>
+            <input id="porta" type="number" min="1" max="65535" required>
+            <label for="token">Token</label>
+            <input id="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="onde-fica">
+            <small id="onde-fica">É o conteúdo do arquivo <code>api.token</code>, na pasta de dados do Puxa.</small>
+            <label><input id="assumir" type="checkbox" aria-describedby="o-que-faz">Assumir downloads</label>
+            <small id="o-que-faz">O navegador só é cancelado depois que o Puxa vê o mesmo arquivo. Na dúvida, o navegador continua.</small>
+            <button type="submit">Salvar e testar a conexão</button>
+        </form>
+        <output id="resultado" for="porta token" role="status"></output>
+        <output id="ultimo"></output>
+    </main>
+    <script type="module" src="opcoes.js"></script>
+</body>
+</html>
