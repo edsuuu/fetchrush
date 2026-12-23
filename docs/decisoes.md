@@ -224,3 +224,14 @@ Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
 | Antes de publicar | Linux e Windows passam em `cargo clippy --all-targets --no-default-features` cruzado. Com TLS e rodando, só o CI dirá |
 | Relato de segurança | Usa o "Report a vulnerability" do GitHub, que o dono precisa ligar no repositório |
 | Demonstração do design system | `docs/design-system.html`, sobre o mesmo `site/estilo.css` |
+
+## T9: validação e mídias (23/12/2026)
+
+| Ponto | Decisão |
+|---|---|
+| Onde as mídias entram | O print da janela passou a seguir o tema (`midia/janela-*.png`), o vídeo foi para "Quando o download dá errado" e as quatro telas para a seção do aplicativo. O plano não listava `site/index.html` na T9, mas pedia as mídias conferidas na página |
+| `qa/capturar.mjs` | Passou a tocar o vídeo, a exigir que a página carregue tudo o que está em `site/midia/` e a contar o vídeo como uma parada do Tab |
+| Telas de Filas, Categorias, Ajustes e Adicionar | `--print` só fotografa a janela inicial. As quatro saíram da interface e do motor reais, renderizadas fora da tela por um teste temporário que não ficou no repositório |
+| `img/janela.png` | Continua no repositório, porque o README a usa |
+| Critério 30 | "não testado" até o CI rodar, mesmo com a parte local passando |
+| Defeitos achados | Relatados em `docs/validacao.md`, "Para o dev". Nenhum foi corrigido pelo QA |
