@@ -16,6 +16,7 @@ crates/motor     puxa-motor   biblioteca: tudo que baixa, guarda e agenda
   download       um download do começo ao fim: sonda, trechos ou fluxo único, recomeço, retomada e pausa
   sonda          primeiro pedido: descobre URL final, modo, tamanho, validador e nome
   trecho         uma conexão: pede o intervalo (ou o arquivo todo), confere a resposta, entrega blocos
+  limite         o balde de fichas com relógio e espera, dividido entre conexões e downloads
   escritor       uma thread por download: escreve, avança posição, sincroniza, grava o diário
   diario         leitura e gravação atômica do diário de um download
   servico        filas, agenda, comandos, foto para quem exibe, estado.json, trava de instância
@@ -54,6 +55,8 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
    - `Content-Type` `text/html` ou `application/xhtml+xml` e nome que não termina em `.html`, `.htm` ou `.xhtml`: "erro: o servidor devolveu uma página, talvez peça login";
    - `Content-Encoding` diferente de `identity`: erro com o motivo, salvo quando o nome já termina na extensão daquela compressão (`gzip` e `x-gzip` com `.gz` e `.tgz`, `br` com `.br`, `zstd` com `.zst`). Nesse caso o servidor só rotulou errado um arquivo que já é comprimido, e os bytes são gravados como vieram (o `reqwest` sem as features de compressão não mexe neles).
 
+   As duas últimas conferências valem para toda resposta com corpo, não só para a sonda: a sessão pode vencer no meio, e a página de login chega com 200. Num trecho ou na retomada, ela é erro com o progresso mantido, não sinal de que o arquivo mudou. Na retomada o nome conferido é o do diário.
+
    O nome sai do `Content-Disposition` ou do fim da URL e passa por `dominio::nome`. A categoria sai da extensão e define a pasta quando o usuário não escolheu outra.
 3. **Arquivo parcial.** `pasta/nome.ext.puxa`, criado com `create_new`. Com tamanho conhecido nasce com `N` bytes (esparso); sem tamanho nasce vazio e cresce. O nome é reservado procurando um livre entre `nome.ext` e `nome (1).ext`, olhando o arquivo final, o `.puxa` e os diários dos outros downloads da mesma pasta (regra I10).
 4. **Trechos.** O mapa começa com `clamp(N / 1 MiB, 1, conexões)` trechos iguais: arquivo menor que 1 MiB tem um trecho, nunca zero. Um mapa vazio não existe; a função que cria o mapa recusa `N = 0`, que só chega pelo fluxo único. Cada conexão pede `Range: bytes=a-b` à URL final, com `If-Range: <validador>`, e confere a resposta antes de aceitar um byte:
@@ -61,7 +64,8 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
    - 206 com ETag ou `Last-Modified` diferente do guardado, ou total diferente: mudou. Recomeço.
    - 206 com início diferente do pedido: erro, nada é escrito.
    - blocos além do fim do trecho são descartados.
-   Quando uma conexão termina, `trechos::proximo` entrega um trecho parado ou a metade final do maior trecho ativo (se sobrarem 2 MiB ou mais). O dono do trecho dividido vê o fim menor e para ali.
+   Quando uma conexão termina, `trechos::proximo` entrega um trecho parado ou a metade final do maior trecho ativo (se sobrarem 2 MiB ou mais). O dono do trecho dividido vê o fim menor e para ali. O corte conta do que a rede já entregou, não do que está no disco: o que espera na fila do escritor tem dono.
+   - 429 ou 503 com outra conexão recebendo: esta é demais. Solta o trecho, que fica para as outras, e não volta. O mesmo vale para a conexão que esgota as tentativas. Sem nenhuma recebendo, o servidor está fora do ar, e todas tentam de novo.
 5. **Fluxo único.** Uma conexão, sem `Range`, escrevendo em ordem a partir do zero. Não há posição para retomar: toda falha trunca o `.puxa` e recomeça. O fim do arquivo depende do que o servidor informou:
    - com `Content-Length: N`: acabou quando chegaram `N` bytes. Menos que isso é erro da conexão (o `reqwest` devolve erro) e conta como falha;
    - sem tamanho e com `Transfer-Encoding: chunked`: acabou quando chega o bloco final do chunked. Conexão fechada antes dele é falha, nunca fim;
@@ -104,7 +108,7 @@ Diário mais velho que o disco é seguro: ele afirma menos, e os bytes repetidos
 - Comandos por canal: adicionar, pausar, retomar, remover, mover de fila, ligar e desligar fila, mudar ajustes.
 - Quem exibe lê `servico.foto()`: cópia da lista com progresso, velocidade, tempo restante e posições dos trechos. O app pede novo quadro a cada 100 ms enquanto houver download ativo; a CLI lê a cada 250 ms. Sem barramento de eventos.
 - Fila: nome, simultâneos (1 a 8), ligada ou desligada, agenda opcional (início, parada, todo dia ou uma vez). Fila "Principal" ligada, com 3 simultâneos. O agendador confere a cada 20 s com `agenda::acao(agenda, ultimo, agora)`.
-- Limite de velocidade: um balde global e um opcional por download. A conexão espera fichas **antes de pedir o próximo bloco à rede**, fora do relógio de silêncio.
+- Limite de velocidade: um balde global e um opcional por download. A conexão espera fichas **antes de pedir o próximo bloco à rede**, fora do relógio de silêncio. Como o tamanho do bloco só se sabe depois de ler, ela reserva o maior possível (o dobro do anterior, até 408 KiB, ou o que falta no trecho) e devolve o que sobrou. Quem espera confere a cada 250 ms se o limite mudou.
 - Tempos limite: 15 s para conectar (`connect_timeout` do `reqwest`) e 30 s de silêncio, isto é, esperando o cabeçalho da resposta ou o próximo bloco. O silêncio é medido com `tokio::time::timeout` em volta de cada `send()` e de cada `chunk()`, e só corre enquanto o Puxa está de fato esperando a rede. O `read_timeout` do `reqwest` não serve: o relógio dele continua correndo entre uma leitura e outra, então a espera por ficha ou por disco lento viraria "tempo esgotado" (conferido em `src/async_impl/body.rs` da 0.13.5). Não há tempo limite total: download grande demora. Sem esses valores o `reqwest` espera para sempre (`connect_timeout: None` e `read_timeout: None` de fábrica), e uma troca de Wi-Fi ou o notebook dormindo deixaria o download em "baixando" a 0 B/s.
 - Tentativas: espera de 0,5 s a 30 s, dobrando. **Progresso** é a posição gravada passar da maior já alcançada: pelo trecho, no modo trechos; pelo download inteiro, no fluxo único. 8 falhas seguidas sem progresso levam a "erro", com o diário mantido. No fluxo único, em que cada falha volta ao zero, há ainda um teto de 5 reinícios por execução, com ou sem progresso; passou disso, "erro" com o motivo ("o servidor interrompe o envio e não aceita retomada" ou "o servidor entregou menos do que anunciou"). "Tentar de novo" pelo usuário zera as contagens. `Retry-After` é respeitado até 60 s. 429 ou 503 em conexão extra reduz as conexões daquele download.
 - Tempos limite, esperas e tetos ficam numa struct `Tempos`, com os valores acima por padrão, passada a `Servico::abrir`. Os testes passam valores curtos; o produto não expõe ajuste.
@@ -177,7 +181,7 @@ Limite registrado no README: dois `puxa baixar` ao mesmo tempo só com pastas de
 
 ## Segurança
 
-- **Caminho.** O nome vindo de cabeçalho ou URL é reduzido a um único componente: sem `/`, `\`, `..`, caracteres de controle, nomes reservados do Windows, ponto ou espaço no fim; até 200 bytes; vazio vira `download`. O destino é sempre `pasta.join(nome)` e o teste confere que o pai é a pasta escolhida. O `.puxa` nasce com `create_new`, que não segue link pré-existente.
+- **Caminho.** O nome vindo de cabeçalho ou URL é reduzido a um único componente: sem `/`, `\`, `..`, caracteres de controle, nomes reservados do Windows (`CON` vira `_CON`), ponto na frente (`.zshenv` vira `_zshenv`), ponto ou espaço no fim; até 200 bytes, mantendo a extensão; vazio vira `download`. O destino é sempre `pasta.join(nome)` e o teste confere que o pai é a pasta escolhida. O `.puxa` nasce com `create_new`, que não segue link pré-existente.
 - **Limites do que vem da rede.** URL até 8 KiB, 10 redirecionamentos, nome até 200 bytes, corpo da API até 64 KiB, lote até 1.000 linhas. Cabeçalhos ficam nos limites do `hyper`.
 - **Rede.** Só `http` e `https`. Credencial na URL recusada. Redirecionamento de `https` para `http` recusado. Certificado sempre verificado; `--ca` acrescenta uma autoridade, não existe modo inseguro. Sem cookies.
 - **API.** Só `127.0.0.1`, token, `Host` e `Origin` conferidos: página web não consegue chamar, nem com DNS rebinding.
@@ -196,7 +200,9 @@ Limite registrado no README: dois `puxa baixar` ao mesmo tempo só com pastas de
 | Espelhos com validadores diferentes | Não acontece dentro de um download: os trechos pedem à URL final da sonda |
 | Servidor entrega menos que o anunciado | "Erro: o servidor entregou menos do que anunciou"; o nome final não aparece |
 | Servidor não informa o tamanho | Fluxo único sem porcentagem. Com chunked, corte é falha. Sem chunked, conclui com o aviso "o servidor não informou o tamanho" |
-| Página HTML no lugar do arquivo | "Erro: o servidor devolveu uma página, talvez peça login"; o nome final não aparece |
+| Página HTML no lugar do arquivo | "Erro: o servidor devolveu uma página, talvez peça login"; o nome final não aparece. No meio do download ou na retomada, o que já foi baixado fica |
+| Certificado que o sistema não aceita | "Erro: a conexão segura foi recusada", com o motivo, na primeira tentativa |
+| Servidor recusa conexões extras (429 ou 503) | O download segue com as que ele aceita |
 | Nome final ocupado na hora de concluir | O link falha, o arquivo sai como `nome (1).ext`; o outro fica intacto |
 | Pasta de destino fora do ar (disco externo desligado) ou `.puxa` que não abre | "Erro: disco", com o motivo; o diário fica. Com a pasta de volta, continua de onde parou |
 | Morte durante a finalização | A fase `finalizando` do diário fecha o download na volta, sem baixar de novo |

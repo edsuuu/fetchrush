@@ -82,3 +82,23 @@ Onde a correção adotada difere da sugerida, e por quê:
 | Vaga do `puxa-falhas` | Uma resposta deixa de contar como simultânea antes do último byte, não depois. O cliente que recebe esse byte já abre a próxima conexão, e contar depois acusava duas conexões onde havia uma: o teste do critério 8 falhava de vez em quando |
 | Servidor fora do ar | A sonda usa a mesma regra de tentativas dos trechos (0,5 s dobrando até 30 s). Com a conexão recusada, a CLI leva cerca de 1 min para desistir. Quem quer desistir antes usa Ctrl-C |
 | Dependências sem uso ainda | `egui_extras` e `image` no app (tabela e `--print`), `chrono`, `getrandom`, `hyper`, `hyper-util`, `http-body-util` e `subtle` no motor, `reqwest` na CLI: declaradas para o `Cargo.lock` não mudar até a T9 |
+
+## T2: velocidade, conexões, nomes e HTTPS (23/12/2026)
+
+| Assunto | Decisão e motivo |
+|---|---|
+| Quando uma conexão é extra | Quando recebe 429 ou 503 e outra está recebendo naquele momento. Reduzir a cada 429 deixaria o download com uma conexão depois de um instante de servidor fora do ar. As que saem não voltam: tentar de novo é o que o servidor pediu para não fazer |
+| Conexão que esgota as tentativas | Também solta o trecho se outra está recebendo, em vez de derrubar o download inteiro. Cada troca tira uma conexão, então isso acaba |
+| Reservar fichas antes de ler | A primeira versão cobrava depois de receber, e cada conexão ficava com um bloco sem pagar: com 16 conexões e limite de 1 MiB/s, a média medida em 10 s foi 1,6 MiB/s. Reservar o tamanho do bloco anterior ainda deu 1,17, porque o bloco cresce. Reserva-se o maior possível e devolve-se a sobra |
+| Limite no `Controle`, não no `Pedido` | Ele muda com o download andando, como a pausa. `Controle::com_limite_global` divide um `Limite` entre downloads; `controle.limite()` é só daquele |
+| Certificado recusado | Erro na primeira tentativa. Insistir com os prazos do produto levava mais de um minuto para dar a mesma resposta. Reconhecido pelo tipo do erro (`InvalidData` ao conectar), não pelo texto |
+| `--ca` | Soma às autoridades do sistema. Arquivo que não existe ou sem certificado é erro antes de usar a rede. Não há opção para aceitar qualquer certificado |
+| Redirecionamento para endereço com senha | Recusado, como o digitado: a URL final vai para o diário, e senha não vai para arquivo |
+| Página HTML ou compressão no meio do download | Conferidas em toda resposta com corpo, não só na sonda. Fecha o caso deixado pela T1, em que uma página com 200 na retomada passava por mudança do arquivo e apagava o progresso |
+| Ponto no começo do nome | Vira `_`. Com a pasta do usuário como destino, um servidor poderia criar `.zshenv` |
+| Nome com mais de 200 bytes | Perde o meio e mantém a extensão, que decide a categoria |
+| Categorias | O motor recebe a lista no `Pedido` e escolhe a pasta depois da sonda, porque o nome pode vir do `Content-Disposition`. Lista vazia quer dizer que a pessoa escolheu a pasta. A pasta da categoria pode ser relativa à padrão ou um caminho completo. Guardar e editar é da T3 |
+| Categorias prontas | Compactados, Documentos, Música, Programas e Vídeos. `.iso` e `.img` ficam em Programas |
+| Largar uma resposta no meio | Não há pausa antes da conexão seguinte. Em 640 respostas largadas, com o runtime do produto e em 127.0.0.1, o servidor nunca viu uma conexão a mais. Um teste guarda isso |
+| `Modo::extras` no `puxa-falhas` | Uma lista de cabeçalhos a mais cobre `Content-Type`, `Content-Disposition` e `Content-Encoding`, em vez de um campo para cada |
+| Certificado do teste | Vale 30 dias e é feito na hora. O macOS recusa certificado de servidor com mais de 825 dias, e o padrão do `rcgen` passa disso |
