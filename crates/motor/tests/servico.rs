@@ -164,6 +164,30 @@ async fn criterio_16_a_agenda_liga_e_desliga_a_fila_no_horario() {
 }
 
 #[tokio::test]
+async fn salvar_a_fila_so_reaplica_a_agenda_se_ela_mudou() {
+    let cena = Cena::nova();
+    let servico = abrir(&cena);
+    let ligada = || servico.foto().filas.iter().any(|fila| fila.nome == "Madrugada" && fila.ligada);
+    let salvar = |quantos, agenda| {
+        let ligada = ligada();
+        servico.salvar_fila(Fila { ligada, ..fila("Madrugada", quantos, Some(agenda)) }).unwrap();
+    };
+    salvar(3, agenda_da_madrugada());
+    servico.passo_em(hora(23, 14, 0)).unwrap();
+    assert!(!ligada(), "às 14h a agenda desliga");
+
+    servico.iniciar_fila("Madrugada").unwrap();
+    salvar(5, agenda_da_madrugada());
+    servico.passo_em(hora(23, 14, 1)).unwrap();
+    assert!(ligada(), "o que a pessoa ligou à mão fica");
+
+    let outra = Agenda { parada: NaiveTime::from_hms_opt(7, 0, 0), ..agenda_da_madrugada() };
+    salvar(5, outra);
+    servico.passo_em(hora(23, 14, 2)).unwrap();
+    assert!(!ligada(), "agenda nova vale desde já");
+}
+
+#[tokio::test]
 async fn criterio_17_cada_categoria_tem_a_sua_pasta() {
     let cena = Cena::nova();
     let servico = abrir(&cena);

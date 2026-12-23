@@ -292,8 +292,15 @@ impl Servico {
         if fila.agenda.is_some_and(|agenda| agenda.parada == Some(agenda.inicio)) {
             return Err(recusado("o início e a parada da agenda são iguais"));
         }
+        // Aceita, ela desligaria a fila e sumiria no passo seguinte.
+        if fila.agenda.is_some_and(|agenda| agenda.acabou(Local::now().naive_local())) {
+            return Err(recusado("esse horário já passou; escolha outro dia"));
+        }
         self.alterar(|interior| {
-            interior.janelas.remove(&fila.nome);
+            // Só agenda mudada volta a valer do começo: salvar o resto não desfaz o que a pessoa ligou à mão.
+            if interior.fila(&fila.nome).is_ok_and(|atual| atual.agenda != fila.agenda) {
+                interior.janelas.remove(&fila.nome);
+            }
             match interior.fila(&fila.nome) {
                 Ok(atual) => *atual = fila,
                 Err(_) => interior.estado.filas.push(fila),
