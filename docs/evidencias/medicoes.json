@@ -4,8 +4,8 @@
   "condicao": "servidor de falhas do projeto em 127.0.0.1, limitado a 1 MiB/s por conexão; tempo do processo `puxa baixar` inteiro, compilado em release. Em um site de verdade, o ganho depende de o servidor limitar cada conexão.",
   "arquivo_mib": 32,
   "taxa_por_conexao_kib_s": 1024,
-  "segundos_1_conexao": 32.61,
-  "segundos_8_conexoes": 4.3,
-  "vezes_mais_rapido": 7.58,
+  "segundos_1_conexao": 32.48,
+  "segundos_8_conexoes": 4.31,
+  "vezes_mais_rapido": 7.54,
   "sha256_igual": true
 }
