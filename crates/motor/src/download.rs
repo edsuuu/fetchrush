@@ -92,12 +92,19 @@ impl Controle {
 /// Ao concluir, o diário fica em `finalizando`: quem chama registra a conclusão e só então o apaga
 /// com `Diario::apagar`. Chamar de novo com ele no lugar devolve o mesmo resultado sem usar a rede.
 ///
+/// Para interromper, use `Controle::pausar`: ele espera o disco. Largar o futuro no meio deixa a
+/// escrita terminando sozinha, e outro `baixar` do mesmo diário escreveria junto com ela.
+///
 /// # Errors
 ///
 /// `Erro::Pausado` depois de `Controle::pausar`. Os outros também mantêm o que já foi baixado.
 pub async fn baixar(pedido: &Pedido, tempos: &Tempos, controle: &Controle) -> Result<Concluido, Erro> {
     if !["http", "https"].contains(&pedido.url.scheme()) {
-        return Err(Erro::Endereco("só http e https".to_owned()));
+        return Err(Erro::Endereco("só http e https"));
+    }
+    // O endereço vai para o diário, e senha não vai para arquivo.
+    if !pedido.url.username().is_empty() || pedido.url.password().is_some() {
+        return Err(Erro::Endereco("usuário e senha no endereço não são aceitos"));
     }
     let rede = Rede::nova(tempos)?;
     Tarefa { pedido, controle, rede, avisos: Vec::new(), recomecos: 0 }.executar().await
@@ -113,7 +120,7 @@ struct Tarefa<'a> {
 
 enum Inicio {
     DoZero,
-    Continua(Preparo),
+    Continua(Box<Preparo>),
     Concluido(Concluido),
 }
 
@@ -131,7 +138,7 @@ impl Tarefa<'_> {
         loop {
             let preparo = match inicio {
                 Inicio::Concluido(concluido) => return Ok(concluido),
-                Inicio::Continua(preparo) => preparo,
+                Inicio::Continua(preparo) => *preparo,
                 Inicio::DoZero => {
                     let por_trechos = self.recomecos < self.rede.tempos.recomecos;
                     if !por_trechos {
@@ -185,12 +192,12 @@ impl Tarefa<'_> {
                     if matches!(modo, Modo::Trechos { total: visto, validador: ref dele } if visto == total && *dele == validador)
                     {
                         diario.url_final = url.to_string();
-                        return Ok(Inicio::Continua(Preparo {
+                        return Ok(Inicio::Continua(Box::new(Preparo {
                             diario,
                             arquivo,
                             mapa,
                             alvo: Alvo { url, validador, total },
-                        }));
+                        })));
                     }
                     self.mudou();
                 }
@@ -264,7 +271,8 @@ impl Tarefa<'_> {
         let mut resposta = Some(resposta);
         let mut tentativas = Tentativas::desde(0);
         let mut paradas = BTreeSet::new();
-        for reinicio in 0.. {
+        let mut reinicios = 0;
+        loop {
             let (erro, pedida) = match self.receber_tudo(&url, resposta.take(), &diario, &arquivo).await {
                 Ok(tamanho) => return self.concluir(arquivo, diario, tamanho).await,
                 Err(Falha::Passageira(erro, pedida)) => (erro, pedida),
@@ -274,7 +282,7 @@ impl Tarefa<'_> {
             let foto = self.controle.foto();
             paradas.insert(foto.baixados);
             let espera = tentativas.falhou(foto.baixados, &self.rede.tempos);
-            let Some(espera) = espera.filter(|_| reinicio < self.rede.tempos.reinicios) else {
+            let Some(espera) = espera.filter(|_| reinicios < self.rede.tempos.reinicios) else {
                 return Err(match (erro, foto.total) {
                     // Parar sempre no mesmo byte não é queda: o servidor não tem o que anunciou.
                     (Erro::Interrompido, Some(anunciados)) if paradas.len() == 1 => {
@@ -288,8 +296,8 @@ impl Tarefa<'_> {
                 Ok::<_, Erro>(())
             };
             self.controle.ate_pausar(pausa).await?;
+            reinicios += 1;
         }
-        Err(Erro::Interrompido)
     }
 
     async fn receber_tudo(

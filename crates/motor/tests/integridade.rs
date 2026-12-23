@@ -120,6 +120,9 @@ async fn criterio_01_arquivo_de_64_mib_em_8_trechos() {
     inicios.sort_unstable();
     let esperados: Vec<_> = (0..8).map(|trecho| trecho * 8 * MIB as u64).collect();
     assert_eq!(inicios, esperados);
+    let mut if_ranges = rota.if_ranges();
+    assert_eq!(if_ranges.remove(0), None, "a sonda ainda não conhece o validador");
+    assert_eq!(if_ranges, vec![Some("\"v1\"".to_owned()); 8]);
 }
 
 #[tokio::test]
@@ -169,6 +172,7 @@ async fn criterio_04_arquivo_que_muda_com_if_range_honrado() {
     sha_igual(&concluido.caminho, &nova);
     assert!(rota.pedidos_depois_da_troca() > 0);
     assert_eq!(concluido.avisos, [Aviso::ArquivoMudou]);
+    assert_eq!(cena.arquivos(), ["arquivo.bin"]);
 }
 
 #[tokio::test]
@@ -181,6 +185,28 @@ async fn criterio_05_arquivo_que_muda_com_if_range_ignorado() {
     sha_igual(&concluido.caminho, &nova);
     assert!(rota.pedidos_depois_da_troca() > 0);
     assert_eq!(concluido.avisos, [Aviso::ArquivoMudou]);
+    assert_eq!(cena.arquivos(), ["arquivo.bin"]);
+}
+
+#[tokio::test]
+async fn arquivo_que_muda_durante_a_pausa_recomeca_do_zero() {
+    let cena = Cena::nova();
+    let com_taxa = |modo: &mut Modo| modo.taxa = Some(MIB as u64);
+    let (_, rota) = publicar("/pausa/arquivo.bin", 4 * MIB, com_taxa);
+    let nova = gerar(50, 4 * MIB);
+
+    cena.baixar_ate("/pausa/arquivo.bin", MIB).await;
+    let antes = rota.pedidos();
+    rota.mudar(|modo| (modo.conteudo, modo.etag) = (Arc::clone(&nova), Some("\"v2\"".into())));
+    let concluido = cena.baixar("/pausa/arquivo.bin").await.unwrap();
+
+    sha_igual(&concluido.caminho, &nova);
+    assert_eq!(concluido.avisos, [Aviso::ArquivoMudou]);
+    assert_eq!(cena.arquivos(), ["arquivo.bin"]);
+    assert!(
+        !rota.if_ranges()[antes..].contains(&Some("\"v1\"".to_owned())),
+        "a sonda da retomada já mostrava que a versão é outra"
+    );
 }
 
 #[tokio::test]
@@ -582,4 +608,46 @@ async fn erro_definitivo_do_servidor_para_na_hora() {
 
     assert!(matches!(resultado, Err(Erro::Http(404))), "{resultado:?}");
     assert_eq!(rota.pedidos(), 1);
+}
+
+#[tokio::test]
+async fn endereco_com_senha_ou_de_outro_esquema_nao_chega_ao_disco() {
+    for url in ["http://ana:segredo@127.0.0.1:4261/x", "ftp://127.0.0.1/x"] {
+        let cena = Cena::nova();
+        let pedido =
+            Pedido { url: Url::parse(url).unwrap(), pasta: cena.destino(), diario: cena.diario(), conexoes: 8 };
+
+        let resultado = no_prazo(baixar(&pedido, &tempos(), &Controle::default())).await;
+
+        assert!(matches!(resultado, Err(Erro::Endereco(_))), "{resultado:?}");
+        assert!(!cena.diario().exists() && cena.arquivos().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn sonda_com_total_asterisco_cai_em_fluxo_unico() {
+    let cena = Cena::nova();
+    let (origem, rota) =
+        publicar("/asterisco/arquivo.bin", 2 * MIB, |modo| modo.content_range = ContentRange::SemTotal);
+
+    let concluido = cena.baixar("/asterisco/arquivo.bin").await.unwrap();
+
+    sha_igual(&concluido.caminho, &origem);
+    assert_eq!((rota.pedidos(), rota.intervalos()), (2, vec![(0, 0)]));
+}
+
+#[tokio::test]
+async fn servidor_fora_do_ar_por_um_instante_nao_derruba_o_download() {
+    let cena = Cena::nova();
+    let (origem, rota) = publicar("/503/arquivo.bin", 2 * MIB, |modo| modo.status = Some(503));
+    let voltar = async {
+        while rota.pedidos() < 3 {
+            sleep(Duration::from_millis(1)).await;
+        }
+        rota.mudar(|modo| modo.status = None);
+    };
+
+    let (concluido, ()) = tokio::join!(cena.baixar("/503/arquivo.bin"), voltar);
+
+    sha_igual(&concluido.unwrap().caminho, &origem);
 }

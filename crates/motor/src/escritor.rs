@@ -158,3 +158,45 @@ fn nomear(parcial: &Path, destino: &Path) -> io::Result<()> {
 fn existe(caminho: &Path) -> bool {
     fs::symlink_metadata(caminho).is_ok()
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::dominio::trechos::Faixa;
+    use crate::dominio::validador::Validador;
+
+    #[test]
+    fn diario_garante_so_o_que_foi_escrito_e_nao_o_que_a_rede_entregou() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("1.json");
+        let mut mapa = Mapa::em_trechos(100, 1).unwrap();
+        mapa.receber(0, 100);
+        let fase =
+            Fase::BaixandoTrechos { total: 100, validador: Validador::Etag("\"v1\"".into()), trechos: mapa.faixas() };
+        let texto = String::new;
+        let diario = Diario::novo(caminho.clone(), texto(), texto(), pasta.path().into(), "x".into(), fase);
+        let arquivo = File::create(pasta.path().join("x.puxa")).unwrap();
+        let (blocos, fila) = mpsc::channel(1);
+        blocos.try_send(Bloco { indice: 0, posicao: 0, dados: Bytes::from_static(&[1; 40]) }).ok().unwrap();
+        drop(blocos);
+
+        escrever(arquivo, fila, &Mutex::new(mapa), Some(diario), Duration::ZERO).unwrap();
+
+        let Fase::BaixandoTrechos { trechos, .. } = Diario::ler(&caminho).unwrap().fase else { panic!() };
+        assert_eq!(trechos, [Faixa { inicio: 0, posicao: 40, fim: 100 }]);
+    }
+
+    #[test]
+    fn nome_final_ocupado_no_ultimo_instante_nao_e_sobrescrito() {
+        let pasta = tempfile::tempdir().unwrap();
+        let (parcial, destino) = (pasta.path().join("nome.ext.puxa"), pasta.path().join("nome.ext"));
+        fs::write(&parcial, "baixado").unwrap();
+        fs::write(&destino, "de outra pessoa").unwrap();
+
+        let resultado = nomear(&parcial, &destino);
+
+        assert_eq!(resultado.unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&destino).unwrap(), b"de outra pessoa");
+        assert_eq!(fs::read(&parcial).unwrap(), b"baixado");
+    }
+}

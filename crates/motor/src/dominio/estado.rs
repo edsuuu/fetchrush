@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, thiserror::Error)]
 pub enum Erro {
     #[error("endereço inválido: {0}")]
-    Endereco(String),
+    Endereco(&'static str),
     #[error("o servidor respondeu com o código {0}")]
     Http(u16),
     #[error("o servidor respondeu um intervalo diferente do pedido")]
