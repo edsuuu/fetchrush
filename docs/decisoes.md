@@ -208,3 +208,19 @@ Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
 | Enter nos diálogos | O campo de uma linha não solta o foco no Enter, e uma só regra (`enter_no_formulario`) confirma adicionar, ajustes, filas e categorias. Com o foco num botão, Enter aperta o botão |
 | Salvar uma fila | A agenda só volta a valer do começo quando ela muda. "Só num dia" com a janela já encerrada é recusada pelo serviço, para não parar a fila e sumir |
 | Foco nos diálogos | Vai para "Cancelar" ou "Fechar" só na abertura. Depois de um clique, o foco fica vazio e o Enter confirma o formulário; o Tab recomeça do primeiro controle do diálogo e não sai dele. Em "Remover da lista?", o Enter sem foco não faz nada |
+
+## T8: site, README, comunidade e CI (23/12/2026)
+
+| Tema | Decisão |
+| --- | --- |
+| Primeira dobra | A barra de 8 conexões repete `traco.json`; a de 1 conexão avança por igual até o tempo medido. O gravado e o simulado são ditos na própria página |
+| Controle do tempo | Passo de 0,01 s, a precisão da medida: com 0,05 ele parava em 32,45 e nunca chegava ao fim |
+| Print do app | `site/img/janela.png` é gravado por `sh bin/print-janela.sh site/img/janela.png`. Refazer quando a janela mudar |
+| Navegadores | A página cita só o Chrome, o único em que a extensão foi testada. Edge e Brave não foram abertos |
+| Começar | A página usa o servidor de exemplo, como o README: um endereço inventado falharia para quem copiasse |
+| `.exe` e outros binários | Saem como artefato do CI, um por sistema. Sem release nem instalador na v1 |
+| Extensão no Chrome, no CI | Pulada no Windows, onde o Chrome não recebe o protocolo pelo cano do Node |
+| Imagens de referência | `tests/imagens.rs` só compila no macOS: o desenho muda entre sistemas |
+| Antes de publicar | Linux e Windows passam em `cargo clippy --all-targets --no-default-features` cruzado. Com TLS e rodando, só o CI dirá |
+| Relato de segurança | Usa o "Report a vulnerability" do GitHub, que o dono precisa ligar no repositório |
+| Demonstração do design system | `docs/design-system.html`, sobre o mesmo `site/estilo.css` |
