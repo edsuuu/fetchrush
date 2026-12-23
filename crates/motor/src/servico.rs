@@ -17,6 +17,7 @@ use reqwest::Url;
 use serde::Deserialize;
 use tokio::task::{JoinError, JoinHandle};
 
+use crate::api::ARQUIVO_DA_PORTA;
 use crate::diario::{Diario, Fase, se_existe};
 use crate::dominio::estado::{
     Ajustes, Categoria, Download, Erro, Estado, FILA_PRINCIPAL, Fila, Situacao, Tempos, VERSAO,
@@ -89,6 +90,8 @@ impl Servico {
     pub fn abrir(dados: &Path, tempos: Tempos) -> Result<Self, Erro> {
         fs::create_dir_all(dados)?;
         let trava = tomar_a_trava(dados)?;
+        // Porta deixada por quem morreu: com a trava aqui, ninguém mais tem API nesta pasta.
+        se_existe(fs::remove_file(dados.join(ARQUIVO_DA_PORTA)))?;
         let estado = carregar(dados)?;
         let limite = Arc::new(Limite::novo(estado.ajustes.limite));
         let mut interior = Interior {
@@ -106,6 +109,14 @@ impl Servico {
             interior.gravar(dados)?;
         }
         Ok(Self { dados: dados.to_owned(), tempos, limite, trava: Arc::new(trava), interior: Mutex::new(interior) })
+    }
+
+    pub(crate) fn dados(&self) -> &Path {
+        &self.dados
+    }
+
+    pub(crate) fn tempos(&self) -> &Tempos {
+        &self.tempos
     }
 
     /// Tudo como está agora, com o andamento de quem está baixando.

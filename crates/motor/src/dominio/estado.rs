@@ -222,6 +222,8 @@ pub struct Tempos {
     pub espera_maxima: Duration,
     pub retry_after_maximo: Duration,
     pub gravar_diario: Duration,
+    /// Quanto a API espera o servidor antes de dizer ao navegador que continue ele.
+    pub sonda_do_assumir: Duration,
     /// Falhas seguidas sem nenhum byte novo até virar erro.
     pub falhas_sem_progresso: u32,
     /// Vezes que o fluxo único volta ao zero numa execução.
@@ -239,6 +241,7 @@ impl Default for Tempos {
             espera_maxima: Duration::from_secs(30),
             retry_after_maximo: Duration::from_secs(60),
             gravar_diario: Duration::from_secs(1),
+            sonda_do_assumir: Duration::from_secs(10),
             falhas_sem_progresso: 8,
             reinicios: 5,
             recomecos: 3,
