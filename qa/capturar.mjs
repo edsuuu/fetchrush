@@ -2,7 +2,7 @@
 // `docs/evidencias/design/site-*.png`. Uso, da raiz: node qa/capturar.mjs
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, sep } from 'node:path';
@@ -17,7 +17,7 @@ const TEMAS = [['escuro', 'dark'], ['claro', 'light']];
 const TIPOS = {
     '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
     '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
-    '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+    '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4',
 };
 
 const ler = (caminho) => readFileSync(join(RAIZ, caminho), 'utf8');
@@ -112,6 +112,22 @@ const contrasteBaixo = () => {
         });
 };
 
+/** Mídias de `site/midia/` que a página carregou em alguma tela ou tema. */
+const carregadas = new Set();
+
+/** Toda imagem decodificada e o vídeo tocando: devolve o nome do que foi carregado. */
+const midias = async () => {
+    const video = document.querySelector('video');
+    await video.play();
+    while (video.currentTime === 0) await new Promise((pronto) => setTimeout(pronto, 50));
+    const tocado = video.currentSrc;
+    // Volta à capa, que é o que se vê antes de tocar.
+    video.load();
+    return [video.poster, tocado, ...[...document.images].map((imagem) => imagem.currentSrc)]
+        .filter((endereco) => endereco.includes('/midia/'))
+        .map((endereco) => endereco.split('/midia/')[1]);
+};
+
 async function conferirTela(navegador, url, tela, [tema, esquema]) {
     const { contexto, pagina, problemas } = await abrir(navegador, url, { viewport: tela, colorScheme: esquema });
     const nome = `${tema}-${tela.width}`;
@@ -129,6 +145,7 @@ async function conferirTela(navegador, url, tela, [tema, esquema]) {
         await Promise.all([...document.images].map((imagem) => ((imagem.loading = 'eager'), imagem.decode())));
     });
     assert.ok(await pagina.evaluate(() => [...document.fonts].some((fonte) => fonte.status === 'loaded')));
+    for (const midia of await pagina.evaluate(midias)) carregadas.add(midia);
     assert.deepEqual(await pagina.evaluate(sobras), [], `${nome}: passa da largura`);
     assert.deepEqual(await pagina.evaluate(contrasteBaixo), [], `${nome}: contraste abaixo de AA`);
     // Mexer nos controles rola a tela: a primeira dobra é fotografada do topo.
@@ -147,13 +164,20 @@ async function conferirTela(navegador, url, tela, [tema, esquema]) {
 async function conferirTecladoELinks(navegador, url) {
     const { contexto, pagina } = await abrir(navegador, url, { viewport: TELAS[2], reducedMotion: 'reduce' });
     await pagina.locator('[data-tempo]').waitFor();
-    const total = await pagina.locator('a[href]:visible, button:visible, input:visible').count();
+    const total = await pagina.locator('a[href]:visible, button:visible, input:visible, video:visible').count();
+    let anterior = '';
     for (let passo = 0; passo < total; passo += 1) {
         await pagina.keyboard.press('Tab');
         const foco = await pagina.evaluate(() => {
             const { tagName, textContent } = document.activeElement;
             return { tagName, textContent, contorno: getComputedStyle(document.activeElement).outlineStyle };
         });
+        // O Tab anda por dentro dos controles do vídeo: conta como uma parada só.
+        if (foco.tagName === 'VIDEO' && anterior === 'VIDEO') {
+            passo -= 1;
+            continue;
+        }
+        anterior = foco.tagName;
         assert.notEqual(foco.tagName, 'BODY', `o Tab ${passo + 1} de ${total} saiu da página`);
         assert.equal(foco.contorno, 'solid', `sem foco à vista em ${foco.tagName} ${foco.textContent}`);
     }
@@ -214,6 +238,9 @@ try {
             console.log(`ok  ${tela.width} px ${tema[0]}: sem rolagem horizontal, contraste AA, sem erro no console`);
         }
     }
+    const arquivos = readdirSync(join(SITE, 'midia')).sort();
+    assert.deepEqual([...carregadas].sort(), arquivos, 'mídia em site/midia/ que a página não carregou');
+    console.log(`ok  mídias carregadas na página (${arquivos.length}), com o vídeo tocando: ${arquivos.join(', ')}`);
     const { focaveis, enderecos } = await conferirTecladoELinks(navegador, site.url);
     console.log(`ok  teclado: ${focaveis} controles com foco à vista; ${enderecos} endereços conferidos`);
     await conferirSemMovimento(navegador, site.url);

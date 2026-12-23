@@ -136,6 +136,11 @@ input[type="range"] { accent-color: var(--laranja); min-width: 0; height: 40px; 
 /* Aplicativo */
 .janela { margin: var(--e5) 0 0; }
 .janela a { display: block; border: 1px solid var(--borda); border-radius: 8px; overflow: hidden; }
+.janela video { display: block; width: 100%; height: auto; border: 1px solid var(--borda); border-radius: 8px; }
+.telas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: var(--e5); margin-top: var(--e5); }
+.telas figure { margin: 0; }
+.telas img { border: 1px solid var(--borda); border-radius: 8px; }
+.telas figcaption, .nota { color: var(--texto-2); font-size: .875rem; margin-top: var(--e2); }
 .janela figcaption { color: var(--texto-2); font-size: .875rem; margin-top: var(--e2); }
 .fatos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 0 var(--e5);
     margin: var(--e5) 0 0; }

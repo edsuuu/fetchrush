@@ -73,7 +73,12 @@
         <h2 id="titulo-aplicativo">Cada trecho à vista</h2>
         <p>A lista mostra o mapa de cada arquivo. O painel de baixo mostra o que cada conexão está trazendo, a velocidade e quanto falta.</p>
         <figure class="janela">
-            <a href="img/janela.png"><img src="img/janela.png" width="2200" height="1440" loading="lazy" alt="Janela do Puxa com quatro downloads: um concluído e três baixando. O painel de detalhe mostra uma imagem do Ubuntu dividida em 8 trechos, cada um com sua porcentagem e velocidade."></a>
+            <a href="midia/janela-escuro.png">
+                <picture>
+                    <source media="(prefers-color-scheme: light)" srcset="midia/janela-claro.png">
+                    <img src="midia/janela-escuro.png" width="2200" height="1440" loading="lazy" alt="Janela do Puxa com quatro downloads: um concluído e três baixando. O painel de detalhe mostra uma imagem do Ubuntu dividida em 8 trechos, cada um com sua porcentagem e velocidade.">
+                </picture>
+            </a>
             <figcaption>Janela real no macOS, baixando de um servidor de teste neste computador. A imagem foi gravada pela própria janela.</figcaption>
         </figure>
         <dl class="fatos">
@@ -84,11 +89,49 @@
             <div><dt>Navegador</dt><dd>Extensão para o Chrome, carregada à mão da pasta <code>extensao/</code>.</dd></div>
             <div><dt>Sem conta</dt><dd>Nada de cadastro, anúncio ou telemetria. A lista fica numa pasta no seu computador.</dd></div>
         </dl>
+        <div class="telas">
+            <figure>
+                <picture>
+                    <source media="(prefers-color-scheme: light)" srcset="midia/tela-adicionar-claro.png">
+                    <img src="midia/tela-adicionar-escuro.png" width="2200" height="1440" loading="lazy" alt="Formulário para adicionar um download, com o endereço, a pasta e a escolha entre começar agora ou esperar na fila.">
+                </picture>
+                <figcaption>Adicionar</figcaption>
+            </figure>
+            <figure>
+                <picture>
+                    <source media="(prefers-color-scheme: light)" srcset="midia/tela-filas-claro.png">
+                    <img src="midia/tela-filas-escuro.png" width="2200" height="1440" loading="lazy" alt="Tela de filas, com a fila Principal ligada, o limite de downloads ao mesmo tempo e a opção de horário.">
+                </picture>
+                <figcaption>Filas e agenda</figcaption>
+            </figure>
+            <figure>
+                <picture>
+                    <source media="(prefers-color-scheme: light)" srcset="midia/tela-categorias-claro.png">
+                    <img src="midia/tela-categorias-escuro.png" width="2200" height="1440" loading="lazy" alt="Tela de categorias, com nome, extensões e pasta de Compactados.">
+                </picture>
+                <figcaption>Categorias</figcaption>
+            </figure>
+            <figure>
+                <picture>
+                    <source media="(prefers-color-scheme: light)" srcset="midia/tela-ajustes-claro.png">
+                    <img src="midia/tela-ajustes-escuro.png" width="2200" height="1440" loading="lazy" alt="Tela de ajustes, com conexões, limite de velocidade, pasta, tema e a porta da extensão.">
+                </picture>
+                <figcaption>Ajustes</figcaption>
+            </figure>
+        </div>
+        <p class="nota">As quatro telas saíram da interface real com o motor real, renderizadas fora da tela.</p>
     </section>
 
     <section id="quando-cai" class="secao" aria-labelledby="titulo-quando-cai">
         <h2 id="titulo-quando-cai">Quando o download dá errado</h2>
         <p>Antes de continuar um arquivo, o Puxa confere se o servidor ainda está entregando a mesma versão dele.</p>
+        <figure class="janela">
+            <video controls muted playsinline preload="metadata" width="1376" height="940" poster="midia/puxa-capa.png" aria-label="Gravação de um download no Puxa">
+                <source src="midia/puxa.mp4" type="video/mp4">
+                <a href="midia/puxa.mp4">Baixar o vídeo</a>
+            </video>
+            <figcaption>Interface real do Puxa, renderizada fora da tela, contra o servidor de teste do projeto: um endereço é colado, o arquivo se divide em 8 trechos, é pausado, perde conexões, uma fica muda, as outras assumem o que falta e o arquivo final é conferido byte a byte. Sem som.</figcaption>
+        </figure>
         <ul class="casos">
             <li>
                 <h3>A conexão cai no meio</h3>
