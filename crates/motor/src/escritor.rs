@@ -69,9 +69,10 @@ fn registrar(arquivo: &File, mapa: &Mutex<Mapa>, diario: &mut Option<Diario>) ->
 /// deixar um `.puxa` que ninguém conhece.
 pub(crate) fn criar(diario: &mut Diario, tamanho: u64) -> io::Result<File> {
     fs::create_dir_all(&diario.pasta)?;
+    let outros = diario.outros()?;
     loop {
         let parcial = diario.parcial();
-        if !existe(&diario.pasta.join(numerado(&diario.nome, diario.numero))) && !existe(&parcial) {
+        if livre(&diario.pasta, &numerado(&diario.nome, diario.numero), &outros) && !existe(&parcial) {
             diario.gravar()?;
             match OpenOptions::new().write(true).create_new(true).open(parcial) {
                 Err(erro) if erro.kind() == ErrorKind::AlreadyExists => {}
@@ -123,11 +124,12 @@ pub(crate) fn retomar_finalizacao(mut diario: Diario, nome_final: &str, tamanho:
 
 fn publicar(diario: &mut Diario, tamanho: u64) -> io::Result<PathBuf> {
     let parcial = diario.parcial();
+    let outros = diario.outros()?;
     let mut numero = diario.numero;
     loop {
         let nome_final = numerado(&diario.nome, numero);
         let destino = diario.pasta.join(&nome_final);
-        if !existe(&destino) {
+        if livre(&diario.pasta, &nome_final, &outros) {
             diario.fase = Fase::Finalizando { nome_final, tamanho };
             diario.gravar()?;
             match nomear(&parcial, &destino) {
@@ -156,6 +158,12 @@ fn nomear(parcial: &Path, destino: &Path) -> io::Result<()> {
         }
         resultado => resultado,
     }
+}
+
+/// O disco sozinho não basta: o arquivo de outro download pode ter sido apagado, e o diário dele
+/// tomaria pelo seu o que aparecesse ali com o mesmo tamanho.
+fn livre(pasta: &Path, nome: &str, outros: &[Diario]) -> bool {
+    !existe(&pasta.join(nome)) && !outros.iter().any(|outro| outro.reserva(pasta, nome))
 }
 
 /// Link quebrado também ocupa o nome.
@@ -188,6 +196,37 @@ mod testes {
 
         let Fase::BaixandoTrechos { trechos, .. } = Diario::ler(&caminho).unwrap().unwrap().fase else { panic!() };
         assert_eq!(trechos, [Faixa { inicio: 0, posicao: 40, fim: 100 }]);
+    }
+
+    #[test]
+    fn nome_que_outro_diario_conta_como_seu_nao_serve_nem_sem_o_arquivo_la() {
+        let raiz = tempfile::tempdir().unwrap();
+        let destino = raiz.path().join("destino");
+        fs::create_dir(&destino).unwrap();
+        let novo = |id: &str, pasta: PathBuf, nome: &str, fase| {
+            let caminho = raiz.path().join(format!("diarios/{id}.json"));
+            Diario::novo(caminho, String::new(), String::new(), pasta, nome.into(), fase)
+        };
+        let finalizando = |nome: &str| Fase::Finalizando { nome_final: nome.into(), tamanho: 3 };
+        let outros = [
+            // A mesma pasta escrita de outro jeito, e um nome que no macOS e no Windows é o mesmo.
+            novo("1", destino.join("../destino"), "Disco.IMG", Fase::BaixandoFluxoUnico),
+            // Achou `disco.img` ocupado ao publicar e morreu antes de criar o nome final.
+            novo("2", destino.clone(), "outro.img", finalizando("disco (1).img")),
+            novo("3", raiz.path().join("outra pasta"), "disco (2).img", Fase::BaixandoFluxoUnico),
+        ];
+        outros.iter().for_each(|outro| outro.gravar().unwrap());
+
+        let mut diario = novo("4", destino.clone(), "disco.img", Fase::BaixandoFluxoUnico);
+        let mut arquivo = criar(&mut diario, 0).unwrap();
+        arquivo.write_all(b"meu").unwrap();
+        novo("5", destino.clone(), "disco (3).img", Fase::BaixandoFluxoUnico).gravar().unwrap();
+        fs::write(destino.join("disco (2).img"), "chegou depois").unwrap();
+        let caminho = finalizar(arquivo, diario.clone(), 3).unwrap();
+
+        assert_eq!(diario.parcial(), destino.join("disco (2).img.puxa"));
+        assert_eq!(caminho, destino.join("disco (4).img"));
+        assert_eq!(fs::read(caminho).unwrap(), b"meu");
     }
 
     #[test]

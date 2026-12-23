@@ -9,6 +9,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use puxa_falhas::{Modo, Rota, Servidor, Sorteio, gerar, sha256};
+use puxa_motor::diario::{Diario, Fase};
 use tempfile::TempDir;
 
 const MIB: usize = 1024 * 1024;
@@ -42,23 +43,18 @@ impl Cena {
         nomes.map(|entrada| entrada.unwrap().file_name().into_string().unwrap()).collect()
     }
 
-    /// Bytes que o diário garante, somando os trechos.
+    /// Bytes que os diários garantem, somando os trechos.
     fn no_diario(&self) -> u64 {
-        let Ok(mut pasta) = fs::read_dir(self.raiz.path().join("dados/diarios")) else {
+        let Ok(pasta) = fs::read_dir(self.raiz.path().join("dados/diarios")) else {
             return 0;
         };
-        let Some(diario) = pasta.find_map(|entrada| {
-            let caminho = entrada.unwrap().path();
-            puxa_motor::diario::Diario::ler(&caminho).unwrap()
-        }) else {
-            return 0;
-        };
-        match diario.fase {
-            puxa_motor::diario::Fase::BaixandoTrechos { trechos, .. } => {
-                trechos.iter().map(|trecho| trecho.posicao - trecho.inicio).sum()
-            }
+        let caminhos = pasta.map(|entrada| entrada.unwrap().path());
+        let diarios = caminhos.filter(|caminho| caminho.extension().is_some_and(|fim| fim == "json"));
+        let garantidos = diarios.filter_map(|caminho| Diario::ler(&caminho).unwrap()).map(|diario| match diario.fase {
+            Fase::BaixandoTrechos { trechos, .. } => trechos.iter().map(|trecho| trecho.posicao - trecho.inicio).sum(),
             _ => 0,
-        }
+        });
+        garantidos.sum()
     }
 }
 
@@ -136,6 +132,37 @@ fn criterio_07_morto_5_vezes_em_momentos_sorteados() {
     assert!(retomadas_com_progresso > 0);
     let pedidos: u64 = rota.intervalos()[antes + 1..].iter().map(|(inicio, fim)| fim - inicio + 1).sum();
     assert_eq!(pedidos, 64 * MIB as u64 - garantidos, "pediu de novo o que o diário já garantia");
+}
+
+#[test]
+fn parcial_apagado_nao_vira_o_de_outro_download_de_mesmo_nome_e_tamanho() {
+    let cena = Cena::nova();
+    let (primeiro, _) = publicar("/v1/disco.img", 16 * MIB, MIB / 2);
+    let (_, rota) = publicar("/v2/disco.img", 16 * MIB, MIB / 2);
+    let segundo = gerar(2, 16 * MIB);
+    rota.mudar(|modo| (modo.conteudo, modo.etag) = (Arc::clone(&segundo), Some("\"v2\"".into())));
+    let morrer_no_meio = |caminho| {
+        let garantidos = cena.no_diario();
+        let processo = cena.puxa(caminho);
+        esperar_ate(|| cena.no_diario() > garantidos);
+        processo.matar();
+    };
+
+    morrer_no_meio("/v1/disco.img");
+    fs::remove_file(cena.destino().join("disco.img.puxa")).unwrap();
+    morrer_no_meio("/v2/disco.img");
+    let antes = rota.bytes();
+    let fins = ["/v1/disco.img", "/v2/disco.img"].map(|caminho| cena.puxa(caminho).terminar());
+
+    for (fim, origem) in fins.iter().zip([primeiro, segundo]) {
+        assert!(fim.status.success(), "{}", String::from_utf8_lossy(&fim.stderr));
+        let caminho = String::from_utf8_lossy(&fim.stdout);
+        assert_eq!(sha256(&fs::read(caminho.trim_end()).unwrap()), sha256(&origem), "{caminho}");
+    }
+    let mut arquivos = cena.arquivos();
+    arquivos.sort();
+    assert_eq!(arquivos, ["disco (1).img", "disco.img"]);
+    assert!(rota.bytes() - antes < 16 * MIB as u64, "o segundo perdeu o progresso");
 }
 
 #[test]

@@ -33,6 +33,7 @@ impl Cena {
         self.raiz.path().join("destino")
     }
 
+    /// O diário do primeiro endereço que a cena baixou.
     fn diario(&self) -> PathBuf {
         self.raiz.path().join("dados/diarios/1.json")
     }
@@ -48,7 +49,8 @@ impl Cena {
 
     async fn baixar_com(&self, caminho: &str, tempos: &Tempos, controle: &Controle) -> Result<Concluido, Erro> {
         let url = Url::parse(&SERVIDOR.url(caminho)).unwrap();
-        let pedido = Pedido { url, pasta: self.destino(), diario: self.diario(), conexoes: 8 };
+        let diario = Diario::localizar(&self.raiz.path().join("dados"), &url, &self.destino())?;
+        let pedido = Pedido { url, pasta: self.destino(), diario, conexoes: 8 };
         baixar(&pedido, tempos, controle).await
     }
 
@@ -580,6 +582,37 @@ async fn parcial_que_sumiu_ou_encolheu_recomeca_do_zero() {
 
     sha_igual(&concluido.caminho, &origem);
     assert_eq!(cena.arquivos(), ["arquivo.bin"]);
+}
+
+#[tokio::test]
+async fn parcial_apagado_nao_vira_o_de_outro_download_em_nenhuma_fase() {
+    for caso in ["trechos", "fluxo-unico", "finalizando"] {
+        let cena = Cena::nova();
+        let caminhos = ["v1", "v2"].map(|versao| format!("/{caso}/{versao}/disco.img"));
+        let com_taxa = |modo: &mut Modo| modo.taxa = Some(2 * MIB as u64);
+        let (primeiro, rota) = publicar(&caminhos[0], 4 * MIB, com_taxa);
+        let (_, outra) = publicar(&caminhos[1], 4 * MIB, com_taxa);
+        let segundo = gerar(50, 4 * MIB);
+        outra.mudar(|modo| modo.conteudo = Arc::clone(&segundo));
+        rota.mudar(|modo| modo.ignora_range = caso == "fluxo-unico");
+
+        if caso == "finalizando" {
+            // O disco de quem morreu antes de dar o nome final e depois perdeu o `.puxa`.
+            fs::remove_file(cena.baixar(&caminhos[0]).await.unwrap().caminho).unwrap();
+        } else {
+            cena.baixar_ate(&caminhos[0], MIB).await;
+            fs::remove_file(cena.destino().join("disco.img.puxa")).unwrap();
+        }
+        cena.baixar_ate(&caminhos[1], MIB).await;
+        let antes = outra.bytes();
+        let fim = cena.baixar(&caminhos[0]).await.unwrap();
+        let outro_fim = cena.baixar(&caminhos[1]).await.unwrap();
+
+        sha_igual(&fim.caminho, &primeiro);
+        sha_igual(&outro_fim.caminho, &segundo);
+        assert_eq!(cena.arquivos(), ["disco (1).img", "disco.img"], "{caso}");
+        assert!(outra.bytes() - antes < 4 * MIB as u64, "{caso}: o segundo perdeu o progresso");
+    }
 }
 
 #[tokio::test]

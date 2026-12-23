@@ -1,5 +1,5 @@
 //! Motor de downloads do Puxa: baixa em trechos, retoma o que caiu e nunca entrega arquivo
-//! misturado ou pela metade. As regras I1 a I9 estão em `docs/arquitetura.md`.
+//! misturado ou pela metade. As regras I1 a I10 estão em `docs/arquitetura.md`.
 
 pub mod diario;
 pub mod dominio;

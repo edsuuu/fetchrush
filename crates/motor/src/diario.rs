@@ -64,12 +64,9 @@ impl Diario {
     pub fn localizar(pasta_de_dados: &Path, url: &Url, destino: &Path) -> io::Result<PathBuf> {
         let diarios = pasta_de_dados.join("diarios");
         fs::create_dir_all(&diarios)?;
-        for entrada in fs::read_dir(&diarios)? {
-            let caminho = entrada?.path();
-            let deste = |diario: Self| diario.url == url.as_str() && diario.pasta == destino;
-            if caminho.extension().is_some_and(|fim| fim == "json") && Self::ler(&caminho)?.is_some_and(deste) {
-                return Ok(caminho);
-            }
+        let deste = |diario: &Self| diario.url == url.as_str() && diario.pasta == destino;
+        if let Some(diario) = Self::todos(&diarios)?.into_iter().find(deste) {
+            return Ok(diario.caminho);
         }
         let mut numero = 1;
         loop {
@@ -79,6 +76,34 @@ impl Diario {
             }
             numero += 1;
         }
+    }
+
+    fn todos(diarios: &Path) -> io::Result<Vec<Self>> {
+        let mut todos = Vec::new();
+        for entrada in fs::read_dir(diarios)? {
+            let caminho = entrada?.path();
+            if caminho.extension().is_some_and(|fim| fim == "json") {
+                todos.extend(Self::ler(&caminho)?);
+            }
+        }
+        Ok(todos)
+    }
+
+    /// Os dos outros downloads, guardados ao lado deste.
+    pub(crate) fn outros(&self) -> io::Result<Vec<Self>> {
+        let Some(diarios) = self.caminho.parent() else { return Ok(Vec::new()) };
+        let mut outros = se_existe(Self::todos(diarios))?.unwrap_or_default();
+        outros.retain(|outro| outro.caminho != self.caminho);
+        Ok(outros)
+    }
+
+    /// Se este download conta com o nome naquela pasta, esteja ou não o arquivo lá.
+    pub(crate) fn reserva(&self, pasta: &Path, nome: &str) -> bool {
+        // ponytail: no macOS e no Windows `A` e `a` são o mesmo arquivo; no Linux, isto só pula um
+        // número à toa. "é" em um ou em dois caracteres não é comparado: pede tabela do Unicode.
+        let igual = |meu: &str| meu.to_lowercase() == nome.to_lowercase();
+        let ao_finalizar = matches!(&self.fase, Fase::Finalizando { nome_final, .. } if igual(nome_final));
+        (ao_finalizar || igual(&numerado(&self.nome, self.numero))) && mesma_pasta(&self.pasta, pasta)
     }
 
     pub fn apagar(caminho: &Path) -> io::Result<()> {
@@ -107,6 +132,11 @@ impl Diario {
         self.conferir_pasta()?;
         Self::apagar(&self.caminho)
     }
+}
+
+/// A mesma pasta pode ter sido pedida por um atalho ou com `..` no caminho.
+fn mesma_pasta(uma: &Path, outra: &Path) -> bool {
+    uma == outra || matches!((fs::canonicalize(uma), fs::canonicalize(outra)), (Ok(uma), Ok(outra)) if uma == outra)
 }
 
 /// `None` só quando o sistema diz que o arquivo não existe. Outro erro não prova que ele sumiu.
