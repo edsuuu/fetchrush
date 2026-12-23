@@ -1,6 +1,7 @@
 [package]
 name = "puxa-app"
 description = "Janela do Puxa"
+default-run = "puxa-app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,10 +15,10 @@ video = ["egui_kittest/video"]
 
 [dependencies]
 eframe.workspace = true
-egui_extras.workspace = true
 image.workspace = true
 puxa-motor.workspace = true
 rfd.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true

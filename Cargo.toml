@@ -23,8 +23,7 @@ bytes = "=1.12.2"
 chrono = { version = "=0.4.46", default-features = false, features = ["clock", "serde"] }
 clap = { version = "=4.6.10", features = ["derive"] }
 directories = "=6.0.0"
-eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "links", "wayland", "wgpu", "x11"] }
-egui_extras = { version = "=0.38.1", default-features = false }
+eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "links", "system_fonts", "wayland", "wgpu", "x11"] }
 egui_kittest = { version = "=0.38.1", features = ["eframe", "snapshot", "wgpu"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 getrandom = "=0.4.4"
