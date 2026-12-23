@@ -1,5 +1,6 @@
 use std::fmt;
 use std::io;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -9,8 +10,20 @@ use serde::{Deserialize, Serialize};
 pub enum Erro {
     #[error("endereço inválido: {0}")]
     Endereco(&'static str),
+    #[error("redirecionamento recusado: {0}")]
+    Redirecionamento(&'static str),
     #[error("o servidor respondeu com o código {0}")]
     Http(u16),
+    #[error("o servidor devolveu uma página, talvez peça login")]
+    Pagina,
+    #[error("o servidor comprimiu o arquivo ({0}) sem o Puxa pedir")]
+    Comprimido(String),
+    #[error("o servidor informou {}, e o esperado eram {esperado} bytes", .informado.map_or("nenhum tamanho".to_owned(), |bytes| format!("{bytes} bytes")))]
+    TamanhoDiferente { esperado: u64, informado: Option<u64> },
+    #[error("a conexão segura foi recusada: {0}")]
+    Seguranca(String),
+    #[error("autoridade de certificado: {0}")]
+    Autoridade(String),
     #[error("o servidor respondeu um intervalo diferente do pedido")]
     IntervaloErrado,
     #[error("o servidor entregou menos do que anunciou: {recebidos} de {anunciados} bytes")]
@@ -27,6 +40,35 @@ pub enum Erro {
     Pausado,
     #[error("defeito do Puxa: {0}")]
     Interno(&'static str),
+}
+
+/// Tipos de arquivo que vão para uma pasta própria.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Categoria {
+    pub nome: String,
+    /// Com ou sem ponto, em maiúsculas ou não.
+    pub extensoes: Vec<String>,
+    /// Dentro da pasta padrão, ou um caminho completo.
+    pub pasta: PathBuf,
+}
+
+impl Categoria {
+    /// As que já vêm prontas.
+    pub fn padrao() -> Vec<Self> {
+        let prontas = [
+            ("Compactados", "zip rar 7z tar gz tgz bz2 tbz2 xz txz zst br"),
+            ("Documentos", "pdf epub doc docx odt rtf txt md csv xls xlsx ods ppt pptx odp"),
+            ("Música", "mp3 m4a aac flac ogg opus wav wma"),
+            ("Programas", "exe msi msix dmg pkg deb rpm appimage flatpak apk jar iso img"),
+            ("Vídeos", "mp4 mkv webm avi mov m4v mpg mpeg wmv ogv"),
+        ];
+        let categoria = |(nome, extensoes): (&str, &str)| Self {
+            nome: nome.to_owned(),
+            extensoes: extensoes.split(' ').map(str::to_owned).collect(),
+            pasta: PathBuf::from(nome),
+        };
+        prontas.map(categoria).into()
+    }
 }
 
 /// O que a pessoa precisa saber de um download que seguiu em frente.

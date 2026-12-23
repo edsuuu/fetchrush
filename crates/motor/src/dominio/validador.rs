@@ -2,6 +2,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::estado::Erro;
+use super::nome::tem_extensao;
+
 /// O que o servidor garante mudar quando o arquivo muda. Só o forte entra aqui: é ele que
 /// permite juntar pedaços de respostas diferentes (RFC 9110, 8.8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +21,31 @@ pub struct Cabecalhos<'a> {
     pub ultima_modificacao: Option<&'a str>,
     pub data: Option<&'a str>,
     pub content_range: Option<&'a str>,
+    /// `Content-Type`.
+    pub tipo: Option<&'a str>,
+    /// `Content-Encoding`.
+    pub codificacao: Option<&'a str>,
+}
+
+impl Cabecalhos<'_> {
+    /// Confere, antes do primeiro byte, se o corpo é mesmo o arquivo com este nome.
+    pub fn conferir_conteudo(&self, nome: &str) -> Result<(), Erro> {
+        let tipo = self.tipo.and_then(|tipo| tipo.split(';').next()).unwrap_or_default().trim();
+        let pagina = ["text/html", "application/xhtml+xml"].iter().any(|html| html.eq_ignore_ascii_case(tipo));
+        if pagina && !tem_extensao(nome, &["html", "htm", "xhtml"]) {
+            return Err(Erro::Pagina);
+        }
+        let codificacao = self.codificacao.unwrap_or_default().trim().to_ascii_lowercase();
+        // Nome que já tem a extensão da compressão: o servidor só rotulou o que o arquivo é.
+        let so_rotulou = match codificacao.as_str() {
+            "" | "identity" => true,
+            "gzip" | "x-gzip" => tem_extensao(nome, &["gz", "tgz"]),
+            "br" => tem_extensao(nome, &["br"]),
+            "zstd" => tem_extensao(nome, &["zst"]),
+            _ => false,
+        };
+        if so_rotulou { Ok(()) } else { Err(Erro::Comprimido(codificacao)) }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -145,6 +173,37 @@ mod testes {
         assert!(aceita_trechos(&com("bytes 1-1/10", "\"a\"")).is_none());
         for torto in ["bytes 0-0/0", "bytes */10", "itens 0-0/10", "bytes 0-0", "bytes 5-2/10", ""] {
             assert!(aceita_trechos(&com(torto, "\"a\"")).is_none(), "{torto}");
+        }
+    }
+
+    #[test]
+    fn pagina_so_serve_para_nome_de_pagina() {
+        let serve = |tipo, nome| Cabecalhos { tipo: Some(tipo), ..Cabecalhos::default() }.conferir_conteudo(nome);
+
+        for tipo in ["text/html", "Text/HTML; charset=utf-8", "application/xhtml+xml"] {
+            for nome in ["disco.iso", "baixar", "html"] {
+                assert!(matches!(serve(tipo, nome), Err(Erro::Pagina)), "{tipo} {nome}");
+            }
+            assert!(["index.html", "a.HTM", "b.xhtml"].iter().all(|nome| serve(tipo, nome).is_ok()));
+        }
+        assert!(serve("application/octet-stream", "disco.iso").is_ok());
+    }
+
+    #[test]
+    fn compressao_so_serve_para_nome_que_ja_e_comprimido() {
+        let serve = |codificacao, nome| {
+            Cabecalhos { codificacao: Some(codificacao), ..Cabecalhos::default() }.conferir_conteudo(nome).is_ok()
+        };
+
+        for (codificacao, nome) in
+            [("gzip", "a.tar.gz"), ("X-GZip", "a.TGZ"), ("br", "a.br"), ("zstd", "a.zst"), ("identity", "a.iso")]
+        {
+            assert!(serve(codificacao, nome), "{codificacao} {nome}");
+        }
+        for (codificacao, nome) in
+            [("gzip", "a.iso"), ("gzip", "gz"), ("br", "a.gz"), ("deflate", "a.gz"), ("gzip, br", "a.gz")]
+        {
+            assert!(!serve(codificacao, nome), "{codificacao} {nome}");
         }
     }
 

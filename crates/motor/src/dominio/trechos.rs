@@ -19,10 +19,20 @@ struct Trecho {
     /// Até onde a rede já entregou. Fica à frente de `posicao` enquanto há bloco na fila do disco.
     recebido: u64,
     fim: u64,
-    ativo: bool,
+    dono: Dono,
 }
 
-/// Os trechos de um download. Cobrem `[0, total)` sem buraco nem sobreposição, e há sempre um.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dono {
+    Ninguem,
+    /// Uma conexão cuida dele, mas está pedindo ou esperando para tentar de novo.
+    Pedindo,
+    /// O servidor aceitou o pedido e o corpo está chegando.
+    Recebendo,
+}
+
+/// Os trechos de um download. O índice de um trecho não muda. Eles cobrem `[0, total)` sem
+/// buraco nem sobreposição, e há sempre um.
 #[derive(Debug)]
 pub struct Mapa {
     trechos: Vec<Trecho>,
@@ -41,7 +51,7 @@ impl Mapa {
             .map(|indice| {
                 let inicio = indice * tamanho;
                 let fim = if indice + 1 == quantidade { total } else { inicio + tamanho };
-                Trecho { inicio, posicao: inicio, recebido: inicio, fim, ativo: false }
+                Trecho { inicio, posicao: inicio, recebido: inicio, fim, dono: Dono::Ninguem }
             })
             .collect();
         Some(Self { trechos, total: Some(total) })
@@ -50,7 +60,7 @@ impl Mapa {
     /// Um trecho só, do começo ao fim. Sem tamanho conhecido, quem diz onde acaba é `encerrar`.
     pub fn fluxo_unico(total: Option<u64>) -> Self {
         let fim = total.unwrap_or(u64::MAX);
-        Self { trechos: vec![Trecho { inicio: 0, posicao: 0, recebido: 0, fim, ativo: false }], total }
+        Self { trechos: vec![Trecho { inicio: 0, posicao: 0, recebido: 0, fim, dono: Dono::Ninguem }], total }
     }
 
     /// Refaz o mapa do diário. `None` se as faixas não cobrem `[0, total)` exatamente.
@@ -70,16 +80,54 @@ impl Mapa {
         }
         let trechos = faixas
             .into_iter()
-            .map(|Faixa { inicio, posicao, fim }| Trecho { inicio, posicao, recebido: posicao, fim, ativo: false })
+            .map(|Faixa { inicio, posicao, fim }| Trecho {
+                inicio,
+                posicao,
+                recebido: posicao,
+                fim,
+                dono: Dono::Ninguem,
+            })
             .collect();
         Some(Self { trechos, total: Some(total) })
     }
 
-    /// Entrega a uma conexão livre um trecho parado que ainda não acabou.
+    /// Entrega a uma conexão livre um trecho parado que ainda não acabou ou, sem nenhum, a metade
+    /// final do que mais falta.
     pub fn proximo(&mut self) -> Option<usize> {
-        let indice = self.trechos.iter().position(|trecho| !trecho.ativo && trecho.recebido < trecho.fim)?;
-        self.trechos[indice].ativo = true;
+        let parado =
+            self.trechos.iter().position(|trecho| trecho.dono == Dono::Ninguem && trecho.recebido < trecho.fim);
+        let indice = parado.or_else(|| self.dividir())?;
+        self.trechos[indice].dono = Dono::Pedindo;
         Some(indice)
+    }
+
+    /// Corta a partir do que a rede já entregou, e não do disco: o que está na fila tem dono.
+    fn dividir(&mut self) -> Option<usize> {
+        let maior = self.trechos.iter_mut().max_by_key(|trecho| trecho.fim - trecho.recebido)?;
+        let falta = maior.fim - maior.recebido;
+        if falta < 2 * TRECHO_MINIMO {
+            return None;
+        }
+        let (inicio, fim) = (maior.fim - falta / 2, maior.fim);
+        maior.fim = inicio;
+        self.trechos.push(Trecho { inicio, posicao: inicio, recebido: inicio, fim, dono: Dono::Ninguem });
+        Some(self.trechos.len() - 1)
+    }
+
+    /// Diz se a conexão do trecho está recebendo. Quem disse que sim ainda vai chamar `proximo`: é com
+    /// isso que `desistir` conta.
+    pub fn recebendo(&mut self, indice: usize, recebendo: bool) {
+        self.trechos[indice].dono = if recebendo { Dono::Recebendo } else { Dono::Pedindo };
+    }
+
+    /// Solta o trecho de uma conexão que o servidor não quer, se há outra recebendo: ela passa por
+    /// `proximo` quando acabar e fica com ele. Sem outra, o trecho continua com quem perguntou.
+    pub fn desistir(&mut self, indice: usize) -> bool {
+        let sobra = self.trechos.iter().enumerate().any(|(i, trecho)| i != indice && trecho.dono == Dono::Recebendo);
+        if sobra {
+            self.trechos[indice].dono = Dono::Ninguem;
+        }
+        sobra
     }
 
     /// O que falta pedir à rede: `(posição, fim)`. `None` quando o trecho já veio inteiro.
@@ -128,6 +176,7 @@ impl Mapa {
         self.trechos.iter().map(|trecho| trecho.posicao - trecho.inicio).sum()
     }
 
+    /// Na ordem em que os trechos nasceram: a metade de um trecho dividido vai para o fim da lista.
     pub fn faixas(&self) -> Vec<Faixa> {
         self.trechos.iter().map(|&Trecho { inicio, posicao, fim, .. }| Faixa { inicio, posicao, fim }).collect()
     }
@@ -135,6 +184,8 @@ impl Mapa {
 
 #[cfg(test)]
 mod testes {
+    use puxa_falhas::Sorteio;
+
     use super::*;
 
     const MIB: u64 = 1024 * 1024;
@@ -227,5 +278,96 @@ mod testes {
         let mut mapa = Mapa::em_trechos(2 * MIB, 2).unwrap();
 
         assert_eq!([mapa.proximo(), mapa.proximo(), mapa.proximo()], [Some(0), Some(1), None]);
+    }
+
+    #[test]
+    fn conexao_livre_assume_a_metade_final_do_trecho_que_mais_falta() {
+        let mut mapa = Mapa::em_trechos(8 * MIB, 2).unwrap();
+        let (rapida, lenta) = (mapa.proximo().unwrap(), mapa.proximo().unwrap());
+        mapa.receber(rapida, 4 * MIB as usize);
+        mapa.receber(lenta, MIB as usize);
+
+        let nova = mapa.proximo().unwrap();
+
+        // Nada disso chegou ao disco: o corte respeita o que está na fila.
+        assert_eq!(mapa.falta(lenta), Some((5 * MIB, 6 * MIB + MIB / 2)));
+        assert_eq!(mapa.falta(nova), Some((6 * MIB + MIB / 2, 8 * MIB)));
+        assert_eq!(mapa.proximo(), None, "1,5 MiB não vale outra conexão");
+    }
+
+    #[test]
+    fn divide_a_partir_de_2_mib_e_nao_antes() {
+        for (total, divide) in [(2 * MIB, true), (2 * MIB - 1, false)] {
+            let mut mapa = Mapa::em_trechos(total, 1).unwrap();
+            mapa.proximo();
+
+            assert_eq!(mapa.proximo().is_some(), divide, "{total}");
+        }
+    }
+
+    #[test]
+    fn so_desiste_do_trecho_se_outra_conexao_vai_ficar_com_ele() {
+        let mut mapa = Mapa::em_trechos(2 * MIB, 2).unwrap();
+        let (uma, outra) = (mapa.proximo().unwrap(), mapa.proximo().unwrap());
+        assert!(!mapa.desistir(uma), "a outra também está só pedindo");
+
+        mapa.recebendo(outra, true);
+
+        assert!(mapa.desistir(uma));
+        mapa.receber(outra, MIB as usize);
+        mapa.recebendo(outra, false);
+        assert_eq!(mapa.proximo(), Some(uma));
+        assert!(!mapa.desistir(uma));
+    }
+
+    /// Regra I7. Sorteia dividir, receber, escrever, desistir, terminar e morrer, e confere a cada
+    /// passo que os trechos cobrem o arquivo e que cada byte foi escrito uma vez só.
+    #[test]
+    fn regra_i7_em_10_mil_sequencias_sorteadas() {
+        for semente in 0..10_000 {
+            let mut sorteio = Sorteio(semente);
+            let mut ate = |teto: u64| sorteio.proximo() % teto;
+            let teto = [1, MIB, 40 * MIB][ate(3) as usize];
+            let total = 1 + ate(teto);
+            let mut mapa = Mapa::em_trechos(total, 1 + ate(16) as usize).unwrap();
+            // Por conexão: o trecho dela e os blocos que estão na fila do disco.
+            let mut conexoes: Vec<Option<usize>> = vec![None; 1 + ate(16) as usize];
+            let mut fila: Vec<(usize, u64, usize)> = Vec::new();
+            let mut escritos: Vec<(u64, u64)> = Vec::new();
+            let mut passos = 0;
+
+            while !mapa.completo() {
+                passos += 1;
+                assert!(passos < 10_000, "semente {semente}: não termina");
+                let qual = ate(conexoes.len() as u64) as usize;
+                match (ate(20), conexoes[qual]) {
+                    (0, _) if passos % 7 == 0 => {
+                        mapa = Mapa::restaurar(total, &mapa.faixas()).unwrap();
+                        conexoes.fill(None);
+                        fila.clear();
+                    }
+                    (1..=6, _) if !fila.is_empty() => {
+                        let (indice, posicao, tamanho) = fila.remove(0);
+                        mapa.escrito(indice, posicao, tamanho);
+                        escritos.push((posicao, posicao + tamanho as u64));
+                    }
+                    (7, Some(indice)) => {
+                        if mapa.desistir(indice) {
+                            conexoes[qual] = None;
+                        }
+                    }
+                    (_, Some(indice)) if mapa.falta(indice).is_some() => {
+                        let (posicao, cabem) = mapa.receber(indice, 1 + ate(total / 8 + 1) as usize);
+                        fila.push((indice, posicao, cabem));
+                        mapa.recebendo(indice, mapa.falta(indice).is_some());
+                    }
+                    (_, _) => conexoes[qual] = mapa.proximo(),
+                }
+                assert!(Mapa::restaurar(total, &mapa.faixas()).is_some(), "semente {semente}: buraco ou sobra");
+            }
+            escritos.sort_unstable();
+            let seguidos = escritos.windows(2).all(|par| par[0].1 == par[1].0);
+            assert!(seguidos && escritos[0].0 == 0 && escritos.last().unwrap().1 == total, "semente {semente}");
+        }
     }
 }

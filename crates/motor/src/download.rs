@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs::File;
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -11,22 +12,43 @@ use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::sleep;
 
 use crate::diario::{Diario, Fase};
-use crate::dominio::estado::{Aviso, Erro, Tempos, Tentativas};
+use crate::dominio::estado::{Aviso, Categoria, Erro, Tempos, Tentativas};
 use crate::dominio::nome;
 use crate::dominio::trechos::{Faixa, Mapa};
 use crate::dominio::validador::Validador;
-use crate::sonda::{Falha, Modo, Rede, insistir};
+use crate::limite::Limite;
+use crate::sonda::{self, Falha, Modo, Rede, Sonda, endereco_recusado, insistir};
 use crate::trecho::{Alvo, receber, trabalhar};
 use crate::{escritor, travar};
+
+/// Conexões simultâneas que um download aceita.
+pub const CONEXOES: RangeInclusive<usize> = 1..=16;
 
 /// O que baixar e onde guardar.
 #[derive(Debug, Clone)]
 pub struct Pedido {
     pub url: Url,
     pub pasta: PathBuf,
+    /// Desviam o arquivo para a pasta da categoria. Vazio quando a pessoa escolheu a pasta.
+    pub categorias: Vec<Categoria>,
     /// Arquivo que guarda o andamento deste download, e só dele.
     pub diario: PathBuf,
+    /// Fora de `CONEXOES`, vale o limite mais próximo.
     pub conexoes: usize,
+    /// O tamanho que o navegador viu. Resposta com outro é outra coisa, e o download para.
+    pub tamanho_esperado: Option<u64>,
+    /// PEM com uma autoridade de certificado a mais, além das do sistema.
+    pub ca: Option<PathBuf>,
+}
+
+impl Pedido {
+    pub fn novo(url: Url, pasta: PathBuf, diario: PathBuf) -> Self {
+        Self { url, pasta, categorias: Vec::new(), diario, conexoes: 8, tamanho_esperado: None, ca: None }
+    }
+
+    fn conexoes(&self) -> usize {
+        self.conexoes.clamp(*CONEXOES.start(), *CONEXOES.end())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,10 +58,12 @@ pub struct Concluido {
     pub avisos: Vec<Aviso>,
 }
 
-/// Quem exibe lê a foto e quem manda pausa, de qualquer thread.
+/// Quem exibe lê a foto e quem manda pausa ou muda o limite, de qualquer thread.
 #[derive(Default)]
 pub struct Controle {
     pausa: watch::Sender<bool>,
+    limite_global: Arc<Limite>,
+    limite: Arc<Limite>,
     vista: Mutex<Vista>,
 }
 
@@ -63,6 +87,16 @@ pub struct Foto {
 }
 
 impl Controle {
+    /// Para um download que divide o limite de velocidade com outros.
+    pub fn com_limite_global(limite_global: Arc<Limite>) -> Self {
+        Self { limite_global, ..Self::default() }
+    }
+
+    /// O limite só deste download.
+    pub fn limite(&self) -> &Limite {
+        &self.limite
+    }
+
     /// Pede para parar. `baixar` devolve `Erro::Pausado` com o diário e o `.puxa` em dia.
     pub fn pausar(&self) {
         self.pausa.send_replace(true);
@@ -99,14 +133,14 @@ impl Controle {
 ///
 /// `Erro::Pausado` depois de `Controle::pausar`. Os outros também mantêm o que já foi baixado.
 pub async fn baixar(pedido: &Pedido, tempos: &Tempos, controle: &Controle) -> Result<Concluido, Erro> {
-    if !["http", "https"].contains(&pedido.url.scheme()) {
-        return Err(Erro::Endereco("só http e https"));
+    if let Some(motivo) = endereco_recusado(&pedido.url) {
+        return Err(Erro::Endereco(motivo));
     }
-    // O endereço vai para o diário, e senha não vai para arquivo.
-    if !pedido.url.username().is_empty() || pedido.url.password().is_some() {
-        return Err(Erro::Endereco("usuário e senha no endereço não são aceitos"));
-    }
-    let rede = Rede::nova(tempos)?;
+    let rede = Rede {
+        limites: [Arc::clone(&controle.limite), Arc::clone(&controle.limite_global)],
+        tamanho_esperado: pedido.tamanho_esperado,
+        ..Rede::nova(tempos, pedido.ca.as_deref())?
+    };
     Tarefa { pedido, controle, rede, avisos: Vec::new(), recomecos: 0 }.executar().await
 }
 
@@ -144,13 +178,13 @@ impl Tarefa<'_> {
                     if !por_trechos {
                         self.avisar(Aviso::VersaoInstavel);
                     }
-                    let sonda = insistir(&self.rede, &self.rede.segue, &self.pedido.url, por_trechos);
-                    let sonda = self.controle.ate_pausar(sonda).await?;
-                    match sonda.modo {
-                        Modo::Unico(resposta) => {
-                            return self.fluxo_unico(sonda.url_final, resposta).await;
-                        }
-                        Modo::Trechos { total, validador } => self.preparar(sonda.url_final, total, validador).await?,
+                    let alvo =
+                        sonda::Alvo { cliente: &self.rede.segue, url: &self.pedido.url, por_trechos, nome: None };
+                    let sonda = self.controle.ate_pausar(insistir(&self.rede, alvo)).await?;
+                    let Sonda { url_final, nome, modo } = sonda;
+                    match modo {
+                        Modo::Unico(resposta) => return self.fluxo_unico(url_final, nome, resposta).await,
+                        Modo::Trechos { total, validador } => self.preparar(url_final, nome, total, validador).await?,
                     }
                 }
             };
@@ -192,15 +226,16 @@ impl Tarefa<'_> {
                     Url::parse(&diario.url_final),
                 );
                 if let (Some(mapa), Some(arquivo), Ok(url_final)) = sobras {
-                    let (url, modo) = self.sondar_de_novo(&url_final).await?;
+                    let (url, modo) = self.sondar_de_novo(&url_final, &diario.nome).await?;
                     if matches!(modo, Modo::Trechos { total: visto, validador: ref dele } if visto == total && *dele == validador)
                     {
                         diario.url_final = url.to_string();
+                        let nome = diario.nome.clone();
                         return Ok(Inicio::Continua(Box::new(Preparo {
                             diario,
                             arquivo,
                             mapa,
-                            alvo: Alvo { url, validador, total },
+                            alvo: Alvo { url, validador, total, nome },
                         })));
                     }
                     self.mudou();
@@ -213,30 +248,30 @@ impl Tarefa<'_> {
     }
 
     /// Volta à URL final guardada. Só se ela morreu é que vale perguntar de novo à original.
-    async fn sondar_de_novo(&self, url_final: &Url) -> Result<(Url, Modo), Erro> {
-        let na_final = insistir(&self.rede, &self.rede.direto, url_final, true);
-        let sonda = match self.controle.ate_pausar(na_final).await {
+    async fn sondar_de_novo(&self, url_final: &Url, nome: &str) -> Result<(Url, Modo), Erro> {
+        let na_final = sonda::Alvo { cliente: &self.rede.direto, url: url_final, por_trechos: true, nome: Some(nome) };
+        let sonda = match self.controle.ate_pausar(insistir(&self.rede, na_final)).await {
             Err(erro) if !matches!(erro, Erro::Pausado) => {
-                let na_original = insistir(&self.rede, &self.rede.segue, &self.pedido.url, true);
-                self.controle.ate_pausar(na_original).await?
+                let na_original = sonda::Alvo { cliente: &self.rede.segue, url: &self.pedido.url, ..na_final };
+                self.controle.ate_pausar(insistir(&self.rede, na_original)).await?
             }
             resultado => resultado?,
         };
         Ok((sonda.url_final, sonda.modo))
     }
 
-    async fn preparar(&self, url: Url, total: u64, validador: Validador) -> Result<Preparo, Erro> {
-        let mapa = Mapa::em_trechos(total, self.pedido.conexoes).ok_or(Erro::Interno("trechos de um arquivo vazio"))?;
+    async fn preparar(&self, url: Url, nome: String, total: u64, validador: Validador) -> Result<Preparo, Erro> {
+        let mapa =
+            Mapa::em_trechos(total, self.pedido.conexoes()).ok_or(Erro::Interno("trechos de um arquivo vazio"))?;
         let fase = Fase::BaixandoTrechos { total, validador: validador.clone(), trechos: mapa.faixas() };
-        let (diario, arquivo) = self.criar(&url, fase, total).await?;
-        Ok(Preparo { diario, arquivo, mapa, alvo: Alvo { url, validador, total } })
+        let (diario, arquivo) = self.criar(&url, nome.clone(), fase, total).await?;
+        Ok(Preparo { diario, arquivo, mapa, alvo: Alvo { url, validador, total, nome } })
     }
 
-    async fn criar(&self, url_final: &Url, fase: Fase, tamanho: u64) -> Result<(Diario, File), Erro> {
-        let Pedido { url, pasta, diario, .. } = self.pedido;
-        let nome = nome::da_url(url_final.path());
-        let mut diario =
-            Diario::novo(diario.clone(), url.to_string(), url_final.to_string(), pasta.clone(), nome, fase);
+    async fn criar(&self, url_final: &Url, nome: String, fase: Fase, tamanho: u64) -> Result<(Diario, File), Erro> {
+        let Pedido { url, pasta, categorias, diario, .. } = self.pedido;
+        let pasta = nome::categoria(&nome, categorias).map_or(pasta.clone(), |uma| pasta.join(&uma.pasta));
+        let mut diario = Diario::novo(diario.clone(), url.to_string(), url_final.to_string(), pasta, nome, fase);
         diario.avisos.clone_from(&self.avisos);
         em_disco(move || {
             let arquivo = escritor::criar(&mut diario, tamanho)?;
@@ -253,7 +288,7 @@ impl Tarefa<'_> {
         let copia = arquivo.try_clone().map_err(Erro::from)?;
         let intervalo = self.rede.tempos.gravar_diario;
         let (blocos, escrita) = escritor::iniciar(copia, Arc::clone(&mapa), Some(diario.clone()), intervalo);
-        let conexoes = (0..self.pedido.conexoes.max(1)).map(|_| trabalhar(&self.rede, &alvo, &mapa, &blocos));
+        let conexoes = (0..self.pedido.conexoes()).map(|_| trabalhar(&self.rede, &alvo, &mapa, &blocos));
         let resultado = self.controle.ate_pausar(try_join_all(conexoes)).await;
         drop(blocos);
         terminar(escrita).await?;
@@ -270,8 +305,8 @@ impl Tarefa<'_> {
     }
 
     /// Uma resposta só, do primeiro ao último byte. Sem posição para retomar, toda falha volta ao zero.
-    async fn fluxo_unico(&mut self, url: Url, resposta: Response) -> Result<Concluido, Erro> {
-        let (diario, arquivo) = self.criar(&url, Fase::BaixandoFluxoUnico, 0).await?;
+    async fn fluxo_unico(&mut self, url: Url, nome: String, resposta: Response) -> Result<Concluido, Erro> {
+        let (diario, arquivo) = self.criar(&url, nome, Fase::BaixandoFluxoUnico, 0).await?;
         let mut resposta = Some(resposta);
         let mut tentativas = Tentativas::desde(0);
         let mut paradas = BTreeSet::new();
@@ -319,6 +354,7 @@ impl Tarefa<'_> {
             return Err(self.rede.recusar(&resposta));
         }
         let tamanho = resposta.content_length();
+        self.rede.conferir(&resposta, &diario.nome, tamanho)?;
         let codificacao = resposta.headers().get(TRANSFER_ENCODING).and_then(|valor| valor.to_str().ok());
         let ate_fechar =
             tamanho.is_none() && !codificacao.is_some_and(|valor| valor.to_ascii_lowercase().contains("chunked"));

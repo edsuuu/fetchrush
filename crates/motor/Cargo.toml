@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = ["tls"]
-tls = ["reqwest/rustls"]
+tls = ["reqwest/rustls", "puxa-falhas/tls"]
 
 [dependencies]
 bytes.workspace = true

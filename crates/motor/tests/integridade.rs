@@ -1,125 +1,21 @@
 //! Um teste por critério de `docs/objetivo.md`, contra o servidor de falhas em `127.0.0.1`.
 //! O critério 7, que mata o processo, está em `crates/cli/tests/matar.rs`.
 
+mod comum;
+
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Duration;
 
-use puxa_falhas::{ContentRange, Corpo, Modo, Rota, Servidor, Troca, gerar, sha256};
+use comum::*;
+use puxa_falhas::{ContentRange, Corpo, Modo, Rota, Troca, gerar};
 use puxa_motor::diario::{Diario, Fase};
-use puxa_motor::{Aviso, Concluido, Controle, Erro, Pedido, Tempos, Url, baixar};
-use tempfile::TempDir;
-use tokio::time::{sleep, timeout};
-
-const KIB: usize = 1024;
-const MIB: usize = 1024 * KIB;
-
-static SERVIDOR: LazyLock<Servidor> = LazyLock::new(Servidor::na_faixa);
-
-/// Pasta de destino e pasta de dados de um teste, apagadas no fim.
-struct Cena {
-    raiz: TempDir,
-}
-
-impl Cena {
-    fn nova() -> Self {
-        let cena = Self { raiz: tempfile::Builder::new().prefix("puxa-").tempdir().unwrap() };
-        fs::create_dir(cena.destino()).unwrap();
-        cena
-    }
-
-    fn destino(&self) -> PathBuf {
-        self.raiz.path().join("destino")
-    }
-
-    /// O diário do primeiro endereço que a cena baixou.
-    fn diario(&self) -> PathBuf {
-        self.raiz.path().join("dados/diarios/1.json")
-    }
-
-    fn arquivos(&self) -> Vec<String> {
-        let mut nomes: Vec<_> = fs::read_dir(self.destino())
-            .unwrap()
-            .map(|entrada| entrada.unwrap().file_name().into_string().unwrap())
-            .collect();
-        nomes.sort();
-        nomes
-    }
-
-    async fn baixar_com(&self, caminho: &str, tempos: &Tempos, controle: &Controle) -> Result<Concluido, Erro> {
-        let url = Url::parse(&SERVIDOR.url(caminho)).unwrap();
-        let diario = Diario::localizar(&self.raiz.path().join("dados"), &url, &self.destino())?;
-        let pedido = Pedido { url, pasta: self.destino(), diario, conexoes: 8 };
-        baixar(&pedido, tempos, controle).await
-    }
-
-    async fn baixar(&self, caminho: &str) -> Result<Concluido, Erro> {
-        no_prazo(self.baixar_com(caminho, &tempos(), &Controle::default())).await
-    }
-
-    /// Baixa até passar de `bytes` e pausa, como quem fecha o programa no meio.
-    async fn baixar_ate(&self, caminho: &str, bytes: usize) {
-        let controle = Controle::default();
-        let tempos = tempos();
-        let pausa = async {
-            while controle.foto().baixados < bytes as u64 {
-                sleep(Duration::from_millis(2)).await;
-            }
-            controle.pausar();
-        };
-        let (resultado, ()) =
-            no_prazo(async { tokio::join!(self.baixar_com(caminho, &tempos, &controle), pausa) }).await;
-        assert!(matches!(resultado, Err(Erro::Pausado)), "devia pausar no meio: {resultado:?}");
-    }
-
-    /// Roda com o disco externo desligado e liga de novo.
-    async fn sem_a_pasta(&self, caminho: &str) {
-        let guardada = self.raiz.path().join("desligado");
-        fs::rename(self.destino(), &guardada).unwrap();
-        self.erro_de_disco_mantem_o_diario(caminho).await;
-        assert!(!self.destino().exists(), "não é o Puxa que cria a pasta de um disco que sumiu");
-        fs::rename(guardada, self.destino()).unwrap();
-    }
-
-    async fn erro_de_disco_mantem_o_diario(&self, caminho: &str) {
-        let antes = fs::read(self.diario()).unwrap();
-        let resultado = self.baixar(caminho).await;
-        assert!(matches!(resultado, Err(Erro::Disco(_))), "{resultado:?}");
-        assert_eq!(fs::read(self.diario()).unwrap(), antes);
-    }
-}
-
-fn tempos() -> Tempos {
-    Tempos {
-        conectar: Duration::from_secs(5),
-        silencio: Duration::from_secs(5),
-        espera_minima: Duration::from_millis(5),
-        espera_maxima: Duration::from_millis(40),
-        gravar_diario: Duration::from_millis(50),
-        ..Tempos::default()
-    }
-}
-
-async fn no_prazo<T>(trabalho: impl Future<Output = T>) -> T {
-    timeout(Duration::from_secs(60), trabalho).await.expect("passou do prazo do teste")
-}
-
-fn publicar(caminho: &str, tamanho: usize, mudanca: impl FnOnce(&mut Modo)) -> (Arc<[u8]>, Arc<Rota>) {
-    let conteudo = gerar(tamanho as u64 + 1, tamanho);
-    let mut modo = Modo { conteudo: Arc::clone(&conteudo), ..Modo::default() };
-    mudanca(&mut modo);
-    (conteudo, SERVIDOR.publicar(caminho, modo))
-}
+use puxa_motor::{Aviso, Controle, Erro, Pedido, Tempos, Url, baixar};
+use tokio::time::sleep;
 
 fn publicar_redirecionador(caminho: &str, destinos: [&str; 2]) -> Arc<Rota> {
     let redireciona = destinos.map(str::to_owned).to_vec();
     SERVIDOR.publicar(caminho, Modo { redireciona, ..Modo::default() })
-}
-
-#[track_caller]
-fn sha_igual(caminho: &Path, origem: &[u8]) {
-    assert_eq!(sha256(&fs::read(caminho).unwrap()), sha256(origem));
 }
 
 fn intervalos_de_trechos(rota: &Rota) -> Vec<(u64, u64)> {
@@ -134,13 +30,13 @@ async fn criterio_01_arquivo_de_64_mib_em_8_trechos() {
     let concluido = cena.baixar("/c01/arquivo.bin").await.unwrap();
 
     sha_igual(&concluido.caminho, &origem);
-    let mut inicios: Vec<_> = intervalos_de_trechos(&rota).iter().map(|(inicio, _)| *inicio).collect();
-    inicios.sort_unstable();
-    let esperados: Vec<_> = (0..8).map(|trecho| trecho * 8 * MIB as u64).collect();
-    assert_eq!(inicios, esperados);
+    // Quem acaba antes ainda pode dividir o trecho de outro: há 8 pedidos ou mais.
+    let trechos = intervalos_de_trechos(&rota);
+    let tamanho = 8 * MIB as u64;
+    assert!((0..8).all(|trecho| trechos.contains(&(trecho * tamanho, (trecho + 1) * tamanho - 1))), "{trechos:?}");
     let mut if_ranges = rota.if_ranges();
     assert_eq!(if_ranges.remove(0), None, "a sonda ainda não conhece o validador");
-    assert_eq!(if_ranges, vec![Some("\"v1\"".to_owned()); 8]);
+    assert!(if_ranges.iter().all(|validador| validador.as_deref() == Some("\"v1\"")));
 }
 
 #[tokio::test]
@@ -728,8 +624,7 @@ async fn erro_definitivo_do_servidor_para_na_hora() {
 async fn endereco_com_senha_ou_de_outro_esquema_nao_chega_ao_disco() {
     for url in ["http://ana:segredo@127.0.0.1:4261/x", "ftp://127.0.0.1/x"] {
         let cena = Cena::nova();
-        let pedido =
-            Pedido { url: Url::parse(url).unwrap(), pasta: cena.destino(), diario: cena.diario(), conexoes: 8 };
+        let pedido = Pedido::novo(Url::parse(url).unwrap(), cena.destino(), cena.diario());
 
         let resultado = no_prazo(baixar(&pedido, &tempos(), &Controle::default())).await;
 
