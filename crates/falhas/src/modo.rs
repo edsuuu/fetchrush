@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Como uma rota responde. Os campos se combinam: `ignora_range` com `corta_em`, por exemplo.
 #[derive(Clone)]
@@ -38,6 +39,10 @@ pub struct Modo {
     pub taxa: Option<u64>,
     /// Conexões atendidas ao mesmo tempo e o status que as outras recebem.
     pub teto: Option<(usize, u16)>,
+    /// `Retry-After`, em segundos, nas respostas de `teto` e de `status`.
+    pub espere: Option<u64>,
+    /// Demora antes do cabeçalho de cada 206. As recusas saem na hora.
+    pub atraso: Duration,
 }
 
 impl Default for Modo {
@@ -64,6 +69,8 @@ impl Default for Modo {
             status: None,
             taxa: None,
             teto: None,
+            espere: None,
+            atraso: Duration::ZERO,
         }
     }
 }

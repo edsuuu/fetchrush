@@ -172,7 +172,7 @@ fn redirecionador_alterna_os_destinos() {
 
 #[test]
 fn teto_recusa_a_conexao_extra_e_a_taxa_segura_o_envio() {
-    let modo = Modo { teto: Some((1, 429)), taxa: Some(200 * 1024), ..arquivo(100 * 1024) };
+    let modo = Modo { teto: Some((1, 429)), espere: Some(20), taxa: Some(200 * 1024), ..arquivo(100 * 1024) };
     let rota = SERVIDOR.publicar("/teto", modo);
     let inicio = Instant::now();
 
@@ -185,7 +185,22 @@ fn teto_recusa_a_conexao_extra_e_a_taxa_segura_o_envio() {
     assert_eq!(lenta.join().unwrap().corpo.len(), 100 * 1024);
     assert!(inicio.elapsed() >= Duration::from_millis(400));
     assert_eq!(recusada.status, 429);
+    assert!(recusada.tem("Retry-After: 20"));
     assert_eq!(rota.pico(), 1, "a conexão recusada não conta como atendida");
+}
+
+#[test]
+fn atraso_segura_o_206_e_nao_a_recusa() {
+    let atraso = Duration::from_millis(300);
+    let rota = SERVIDOR.publicar("/atraso", Modo { atraso, ..arquivo(10) });
+    let medir = || {
+        let inicio = Instant::now();
+        (pedir("/atraso", &["Range: bytes=0-4"]).status, inicio.elapsed() >= atraso)
+    };
+
+    assert_eq!(medir(), (206, true));
+    rota.mudar(|modo| modo.status = Some(429));
+    assert_eq!(medir(), (429, false));
 }
 
 #[test]

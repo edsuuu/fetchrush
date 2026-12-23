@@ -82,7 +82,7 @@ impl Rota {
         let recusa = modo.teto.filter(|(teto, _)| contagem.simultaneas >= *teto).map(|(_, status)| status);
         let sem_sessao = (modo.exige_cookie && !pedido.cookie).then_some(403);
         let resposta = if let Some(status) = modo.status.or(recusa).or(sem_sessao) {
-            Resposta::vazia(status, None)
+            Resposta::vazia(status, modo.espere.map(|segundos| format!("Retry-After: {segundos}")))
         } else if modo.redireciona.is_empty() {
             modo.responder(pedido, troca)
         } else {
@@ -126,6 +126,9 @@ async fn enviar(
 ) -> io::Result<()> {
     if modo.cala && rota.estraga(modo) {
         return std::future::pending().await;
+    }
+    if resposta.status == 206 {
+        tokio::time::sleep(modo.atraso).await;
     }
     let lixo = vec![0xEE; resposta.lixo as usize];
     let corpo = [&resposta.conteudo[resposta.inicio..resposta.fim], &lixo];
