@@ -123,12 +123,13 @@ Diário mais velho que o disco é seguro: ele afirma menos, e os bytes repetidos
 | `estado.json` | downloads, filas, categorias, ajustes, versão do formato. Gravado com `tmp`, `fsync`, `rename`; o anterior fica em `estado.json.bak` |
 | `diarios/<id>.json` | de um download em andamento: URL final, modo, validador, total, trechos `(início, posição, fim)`, fase (`baixando` ou `finalizando`) e, na segunda, o nome final |
 | `api.token` | token da API, permissão 0600 |
+| `api.porta` | porta da API que está no ar; some quando ela fecha |
 | `trava` | trava de instância |
 
 ## API local e extensão
 
 - `hyper` 1.13 direto, escutando só em `127.0.0.1`, porta padrão 4260.
-- `GET /v1/ping`, `GET /v1/downloads`, `POST /v1/downloads {url, pasta?, fila?, tamanho?, assumir?}`.
+- `GET /v1/ping`, `GET /v1/downloads`, `POST /v1/downloads {url ou urls, pasta?, fila?, tamanho?, assumir?}`, que responde 201 com `{ids}`.
 - Sem `assumir` (menu de contexto, CLI): 201 quer dizer "entrou na fila". Não há download do navegador para cancelar.
 - Com `assumir: true`, o 201 é uma promessa de que o Puxa consegue o arquivo, porque o navegador vai ser cancelado em seguida. A API exige `tamanho` maior que zero e faz a sonda antes de responder, com prazo de 10 s. Só responde 201 se o servidor entregou 200 ou 206, com total igual ao `tamanho`, sem cair na regra da página HTML. Em qualquer outro caso (403 por falta da sessão, tamanho diferente ou não informado, página de login, prazo estourado) responde 422 com o motivo e não cria download. O download aceito entra pelo fluxo normal, que refaz a sonda com o `tamanho_esperado`.
 - Toda rota exige `Authorization: Bearer <token>` (comparação em tempo constante), `Host` igual a `127.0.0.1:<porta>` ou `localhost:<porta>`, e `Origin` ausente ou de extensão (`chrome-extension://`). Corpo até 64 KiB. Sem cabeçalho CORS.
@@ -142,7 +143,7 @@ puxa baixar <URL>... [-o PASTA] [--conexoes N] [--limite 500k] [--ca arquivo.pem
 puxa adicionar <URL>... [--fila NOME] [-o PASTA]
 puxa lista [--json]
 puxa remover <ID> [--apagar-parcial]
-puxa servir [--porta 4260] [--ate-concluir]
+puxa servir [--porta 4260 | --sem-api] [--ate-concluir]
 ```
 
 `baixar` roda em primeiro plano e termina quando acaba; não abre API. `servir` é o serviço sem janela: filas, agenda e API.

@@ -164,3 +164,23 @@ Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
 | Cada regra é necessária | `python3 bin/regras.py` tira cada regra I1 a I9 numa cópia e grava em `docs/evidencias/regras.json` o teste que falhou. Fica de fora a metade da I1 que pede `sync_data` antes do diário: só queda de energia mostraria, e não foi testada |
 | Medição | 32 MiB, 1 MiB/s por conexão, binários em release. O traço do site é o do próprio download de 8 conexões medido |
 | `rustc` 1.97.1 | Com `async closure` em teste, o compilador caiu (ICE do incremental) depois de editar o motor. Os testes usam `async fn`, e `bin/regras.py` compila sem incremental |
+
+## T6: API local e extensão (23/12/2026)
+
+| Assunto | Decisão e motivo |
+|---|---|
+| Vários endereços numa chamada | O corpo aceita `url` ou `urls`. Com a pasta ocupada, `puxa adicionar A B` continua entrando tudo ou nada, como sem a API. O teto de 64 KiB vale para a lista: acima dele sai "erro: corpo acima de 64 KiB" e nada entra |
+| Resposta do 201 | `{"ids": [...]}`. A extensão só cancela o navegador com 201: outro programa na porta que responda 200 não basta |
+| Campo desconhecido no corpo | 400. Um `assumir` escrito errado viraria um 201 sem sonda, e o navegador seria cancelado |
+| Fila com `assumir` | Sem fila: começa na hora. Numa fila parada ou fora do horário, a pessoa ficaria sem o arquivo que o navegador deixou de baixar. Sem `assumir` e sem fila, vai para a "Principal" |
+| Porta de quem está no ar | A API grava `api.porta` e apaga ao fechar. Quem toma a trava também apaga: porta de um processo morto não recebe o token. Assim a CLI acha a porta mesmo com `--porta`, sem ler o `estado.json` dos outros |
+| `puxa servir --sem-api` | Opção nova. Os testes das filas não podem ocupar a 4260, que é a porta do produto |
+| Porta ocupada no `servir` | Avisa e segue com as filas, como o aplicativo |
+| Token | Aparece só o caminho do arquivo, nunca o valor |
+| `adicionar` e `lista` com API que recusa o token | Código 3, como API muda: quem está na porta não é a instância desta pasta |
+| Proxy do sistema | A CLI não usa proxy para falar com a API, para o token não sair do computador |
+| Prazo da sonda do `assumir` | `Tempos::sonda_do_assumir`, 10 s. A extensão espera até 15 s |
+| Sem aviso do sistema na extensão | O resultado aparece no selo do ícone (`ok` ou `!`) e nas opções. `notifications` pediria mais uma permissão |
+| Clique no ícone | Abre as opções, com o último aviso escrito: a dica do ícone não é lida por todo leitor de tela |
+| Menu de contexto no Chrome de verdade | Não testado: não há como clicar nele sem janela. Coberto pelo `chrome` simulado contra a API real |
+| Fora da lista de arquivos da T6 | `servico.rs` (apagar `api.porta` e dois acessos internos), `dominio/estado.rs` (o prazo da sonda), `crates/cli/src/remoto.rs` (o cliente da API) e `crates/cli/tests/cli.rs` (mensagem nova com a pasta ocupada e `--sem-api`) |
