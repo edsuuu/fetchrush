@@ -7,7 +7,7 @@ Gerenciador de downloads em Rust: baixa o arquivo em vários trechos ao mesmo te
 ## O que faz
 
 - Divide o arquivo em até 16 trechos e junta tudo no fim. O nome final só aparece com o arquivo inteiro.
-- Retoma depois de queda de rede, de o programa morrer ou de o computador desligar. Se o arquivo mudou no servidor, recomeça e avisa.
+- Retoma depois de queda de rede, de o programa morrer ou de o computador desligar. Na janela e no `puxa servir`, volta sozinho quando a rede volta. Se o arquivo mudou no servidor, recomeça e avisa.
 - Filas com agenda, categorias com pasta própria e limite de velocidade.
 - O mesmo motor na linha de comando (`puxa`) e na janela (`puxa-app`).
 
@@ -71,7 +71,7 @@ cargo run --release -p puxa-cli -- lista
 | Comando | O que faz |
 |---|---|
 | `puxa baixar URL... [-o PASTA] [--conexoes N] [--limite 1,5M]` | Baixa agora. Rodar de novo retoma |
-| `puxa adicionar URL... [--fila NOME] [-o PASTA]` | Põe na fila |
+| `puxa adicionar URL... [--fila NOME] [-o PASTA]` | Põe na fila. O que está na lista com erro, com o mesmo endereço e a mesma pasta, continua de onde parou |
 | `puxa servir [--porta N \| --sem-api] [--ate-concluir]` | Baixa as filas, obedece à agenda e atende a API local |
 | `puxa lista [--json]` | Mostra os downloads |
 | `puxa remover ID [--apagar-parcial]` | Tira da lista. Arquivo concluído não é apagado |
@@ -91,6 +91,7 @@ Carregada à mão, sem loja. O passo a passo está em [extensao/LEIA-ME.md](exte
 - **Disco sem link (exFAT, FAT32):** na troca para o nome final há uma janela de milésimos em que outro programa pode criar o mesmo nome e ser sobrescrito.
 - **Servidor que não informa o tamanho** e encerra fechando a conexão: um corte no meio é igual ao fim. O Puxa conclui e avisa que o tamanho não foi informado.
 - **Servidor sem `Range` ou sem validador forte** (ETag ou data) baixa em uma conexão só e não retoma.
+- **Queda de rede longa:** na janela e no `puxa servir`, o download espera e tenta de novo sozinho, a cada 5 minutos no máximo. Depois de cerca de um dia sem nenhum byte novo, para com erro, e aí volta por "Tentar de novo" ou pelo mesmo `puxa adicionar`. Um endereço que não existe também leva esse dia para virar erro, com o motivo na lista. O `puxa baixar` desiste em alguns minutos (cerca de 1, se a conexão é recusada na hora): rodar de novo continua.
 - **"Assumir downloads" vem desligado** na extensão: ligado, o navegador é cancelado depois do primeiro pedido do Puxa; se o servidor recusar os seguintes, é preciso baixar de novo pelo navegador.
 - **Só HTTP e HTTPS (HTTP/1.1).** Sem FTP, sem captura de vídeo de páginas e sem contornar DRM ou proteção de site.
 - **Limite de velocidade baixo** entrega os bytes em saltos; a média fica no limite.

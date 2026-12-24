@@ -27,6 +27,8 @@ pub struct Modo {
     pub falhas: Option<u64>,
     /// Aceita a conexão e nunca responde.
     pub cala: bool,
+    /// Fecha a conexão sem responder, como um servidor fora do ar.
+    pub derruba: bool,
     /// Cabeçalhos a mais em toda resposta com arquivo, como `Content-Encoding: gzip`.
     pub extras: Vec<String>,
     /// Responde 403 a quem não manda `Cookie`.
@@ -63,6 +65,7 @@ impl Default for Modo {
             pendura_em: None,
             falhas: None,
             cala: false,
+            derruba: false,
             extras: Vec::new(),
             exige_cookie: false,
             redireciona: Vec::new(),

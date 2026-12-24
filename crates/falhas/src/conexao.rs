@@ -24,6 +24,9 @@ pub(crate) async fn atender<F: AsyncRead + AsyncWrite>(fluxo: F, rotas: &Rotas) 
 
     let modo = travar(&rota.modo).clone();
     let (resposta, vaga) = rota.receber(&pedido, &modo);
+    if modo.derruba {
+        return Ok(());
+    }
     tokio::select! {
         resultado = enviar(&mut escrita, &rota, &modo, resposta, vaga) => resultado?,
         // O cliente saiu: sem isto a conexão pendurada ficaria contada como aberta para sempre.

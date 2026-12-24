@@ -57,6 +57,14 @@ pub enum Erro {
     Interno(&'static str),
 }
 
+impl Erro {
+    /// Se tentar mais tarde pode dar certo sem ninguém mexer em nada. `Interrompido` fica de fora:
+    /// quem corta e não retoma faria o arquivo inteiro ser baixado de novo a cada vez.
+    pub fn passa_com_o_tempo(&self) -> bool {
+        matches!(self, Self::Rede(_) | Self::Silencio(_) | Self::Http(408 | 429 | 500..=599))
+    }
+}
+
 /// Tipos de arquivo que vão para uma pasta própria.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Categoria {
@@ -129,6 +137,8 @@ pub struct Download {
     /// Sem fila, começa na hora.
     pub fila: Option<String>,
     pub situacao: Situacao,
+    /// Por que a última tentativa parou, quando o Puxa vai tentar de novo sozinho.
+    pub falha: Option<String>,
     /// Vazio enquanto o servidor não informar.
     pub total: Option<u64>,
     pub baixados: u64,
@@ -142,6 +152,13 @@ pub struct Download {
     pub tamanho_esperado: Option<u64>,
     /// Autoridade de certificado a mais.
     pub ca: Option<PathBuf>,
+}
+
+impl Download {
+    /// A falha que o Puxa espera passar. Quem a pessoa pausou não espera nada.
+    pub fn falha_passageira(&self) -> Option<&str> {
+        self.falha.as_deref().filter(|_| matches!(self.situacao, Situacao::NaFila | Situacao::Conectando))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +247,23 @@ pub struct Tempos {
     pub reinicios: u32,
     /// Recomeços por mudança do arquivo até o Puxa desistir dos trechos.
     pub recomecos: u32,
+    /// Entre uma volta e outra de um download da lista que parou por falha passageira. Dobra até o teto.
+    pub volta_minima: Duration,
+    pub volta_maxima: Duration,
+    /// Voltas seguidas sem nenhum byte novo até virar erro.
+    pub voltas_sem_progresso: u32,
+}
+
+impl Tempos {
+    /// A mesma regra de tentativas, contada em voltas do download inteiro.
+    pub fn entre_voltas(&self) -> Self {
+        Self {
+            espera_minima: self.volta_minima,
+            espera_maxima: self.volta_maxima,
+            falhas_sem_progresso: self.voltas_sem_progresso,
+            ..self.clone()
+        }
+    }
 }
 
 impl Default for Tempos {
@@ -245,6 +279,10 @@ impl Default for Tempos {
             falhas_sem_progresso: 8,
             reinicios: 5,
             recomecos: 3,
+            volta_minima: Duration::from_secs(30),
+            volta_maxima: Duration::from_secs(5 * 60),
+            // Cada volta leva pelo menos 1 min tentando e 5 esperando: um dia inteiro sem rede.
+            voltas_sem_progresso: 240,
         }
     }
 }

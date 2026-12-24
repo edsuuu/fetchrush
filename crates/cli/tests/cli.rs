@@ -414,7 +414,8 @@ fn erro_sai_com_codigo_1_em_uma_linha_e_os_outros_enderecos_seguem() {
     uma_linha(&["remover", "99"], "erro: não há download 99");
     uma_linha(&["adicionar", &ok, "--fila", "Nenhuma"], "erro: não há fila chamada Nenhuma");
     assert!(cena.puxa(&["adicionar", &ruim, "-o", "destino"]).status.success());
-    uma_linha(&["servir", "--sem-api", "--ate-concluir"], "erro: download 3: o servidor respondeu com o código 404");
+    // É o mesmo que o `baixar` deixou com erro, e não outra cópia.
+    uma_linha(&["servir", "--sem-api", "--ate-concluir"], "erro: download 1: o servidor respondeu com o código 404");
 }
 
 #[test]

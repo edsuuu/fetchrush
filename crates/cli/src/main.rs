@@ -364,6 +364,9 @@ fn linha(download: &Download) -> String {
     if let Situacao::Erro { motivo } = &download.situacao {
         linha.push_str(&format!("  ({motivo})"));
     }
+    if let Some(falha) = download.falha_passageira() {
+        linha.push_str(&format!("  ({falha}; o Puxa tenta de novo sozinho)"));
+    }
     linha
 }
 

@@ -104,6 +104,8 @@ pub fn tempos() -> Tempos {
         espera_minima: Duration::from_millis(5),
         espera_maxima: Duration::from_millis(40),
         gravar_diario: Duration::from_millis(50),
+        volta_minima: Duration::from_millis(20),
+        volta_maxima: Duration::from_millis(80),
         ..Tempos::default()
     }
 }

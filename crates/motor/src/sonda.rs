@@ -66,7 +66,7 @@ impl Rede {
                 Some(ca) => com_autoridade(construtor, ca)?,
                 None => construtor,
             };
-            construtor.build().map_err(|erro| Erro::Rede(motivo(&erro)))
+            construtor.build().map_err(|erro| sem_conserto(&motivo(&erro)))
         };
         Ok(Self {
             segue: cliente(Policy::custom(redirecionar))?,
@@ -94,11 +94,8 @@ impl Rede {
 
     /// Separa o status que passa com o tempo do que não passa.
     pub fn recusar(&self, resposta: &Response) -> Falha {
-        let status = resposta.status();
-        let erro = Erro::Http(status.as_u16());
-        let passa =
-            status.is_server_error() || [StatusCode::REQUEST_TIMEOUT, StatusCode::TOO_MANY_REQUESTS].contains(&status);
-        if !passa {
+        let erro = Erro::Http(resposta.status().as_u16());
+        if !erro.passa_com_o_tempo() {
             return Falha::Definitiva(erro);
         }
         let segundos = texto(resposta.headers(), &RETRY_AFTER).and_then(|valor| valor.trim().parse().ok());
@@ -276,9 +273,14 @@ fn classificar(erro: reqwest::Error) -> Falha {
         return Falha::Definitiva(Erro::Seguranca(texto));
     }
     if erro.is_redirect() || erro.is_builder() {
-        return Falha::Definitiva(Erro::Rede(texto));
+        return Falha::Definitiva(sem_conserto(&texto));
     }
     Falha::Passageira(Erro::Rede(texto), None)
+}
+
+/// Não é a rede: esperar por ela não muda nada.
+fn sem_conserto(motivo: &str) -> Erro {
+    Erro::Recusado(format!("não foi possível fazer o pedido: {motivo}"))
 }
 
 /// O erro e tudo que o causou. O `source` de um `io::Error` pula o erro que ele embrulha.

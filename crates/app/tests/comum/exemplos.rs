@@ -11,6 +11,7 @@ pub fn download(id: u64, nome: &str, situacao: Situacao) -> Download {
         nome: Some(nome.to_owned()),
         fila: Some(FILA_PRINCIPAL.to_owned()),
         situacao,
+        falha: None,
         total: None,
         baixados: 0,
         trechos: Vec::new(),

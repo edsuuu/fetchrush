@@ -46,7 +46,7 @@ Não há interface com uma implementação só. `Servico` é uma struct concreta
    | 200 sem `Content-Length` | **fluxo único sem tamanho**; o corpo desta resposta já é o arquivo |
    | 416 | o arquivo pode ter 0 byte, e aí `bytes=0-0` não tem como ser atendido: repete o `GET` sem `Range`, uma vez, e segue pela linha do 200 |
    | outro 4xx | erro |
-   | 5xx | tenta de novo pela regra de tentativas; depois, erro |
+   | 5xx | tenta de novo pela regra de tentativas; depois, pela de voltas |
 
    Validador forte é o ETag sem `W/`. Sem ETag, o `Last-Modified` só vale como forte quando a mesma resposta traz um `Date` pelo menos 1 segundo depois dele (RFC 9110, 8.8.2.2): antes disso o arquivo ainda pode ser regravado dentro do mesmo segundo sem a data mudar. Sem `Date`, ou com `Date` igual, fluxo único.
 
@@ -112,6 +112,7 @@ Diário mais velho que o disco é seguro: ele afirma menos, e os bytes repetidos
 - Limite de velocidade: um balde global e um opcional por download. A conexão espera fichas **antes de pedir o próximo bloco à rede**, fora do relógio de silêncio. Como o tamanho do bloco só se sabe depois de ler, ela reserva o maior possível (o dobro do anterior, até 408 KiB, ou o que falta no trecho) e devolve o que sobrou. A reserva é uma guarda (`limite::Reserva`): cancelar a conexão, na espera ou na leitura, também devolve. Quem desiste antes da vez só adianta quem está atrás dele na fila. Quem espera confere a cada 250 ms se o limite mudou.
 - Tempos limite: 15 s para conectar (`connect_timeout` do `reqwest`) e 30 s de silêncio, isto é, esperando o cabeçalho da resposta ou o próximo bloco. O silêncio é medido com `tokio::time::timeout` em volta de cada `send()` e de cada `chunk()`, e só corre enquanto o Puxa está de fato esperando a rede. O `read_timeout` do `reqwest` não serve: o relógio dele continua correndo entre uma leitura e outra, então a espera por ficha ou por disco lento viraria "tempo esgotado" (conferido em `src/async_impl/body.rs` da 0.13.5). Não há tempo limite total: download grande demora. Sem esses valores o `reqwest` espera para sempre (`connect_timeout: None` e `read_timeout: None` de fábrica), e uma troca de Wi-Fi ou o notebook dormindo deixaria o download em "baixando" a 0 B/s.
 - Tentativas: espera de 0,5 s a 30 s, dobrando. **Progresso** é a posição gravada passar da maior já alcançada: pelo trecho, no modo trechos; pelo download inteiro, no fluxo único. 8 falhas seguidas sem progresso levam a "erro", com o diário mantido. No fluxo único, em que cada falha volta ao zero, há ainda um teto de 5 reinícios por execução, com ou sem progresso; passou disso, "erro" com o motivo ("o servidor interrompe o envio e não aceita retomada" ou "o servidor entregou menos do que anunciou"). "Tentar de novo" pelo usuário zera as contagens. `Retry-After` é respeitado até 60 s. 429 ou 503 em conexão extra reduz as conexões daquele download.
+- Voltas: na lista (janela e `servir`), o que esgota as tentativas por falha passageira (`Erro::passa_com_o_tempo`: rede, silêncio, 408, 429 e 5xx) não vira "erro". Volta para "na fila", solta a vaga, guarda o motivo em `Download::falha` e tenta de novo depois de 30 s, dobrando até 5 min. Um byte novo zera a conta; 240 voltas seguidas sem nenhum, cerca de um dia ou mais, levam a "erro". No `puxa baixar`, em que alguém espera na linha de comando, a primeira volta já é a última.
 - Tempos limite, esperas e tetos ficam numa struct `Tempos`, com os valores acima por padrão, passada a `Servico::abrir`. Os testes passam valores curtos; o produto não expõe ajuste.
 
 ### Pasta de dados
@@ -195,7 +196,7 @@ Limite registrado no README: dois `puxa baixar` ao mesmo tempo só com pastas de
 
 | Falha | Comportamento |
 |---|---|
-| Conexão cortada, 5xx | Tenta de novo a partir da posição escrita; 8 falhas seguidas sem progresso levam a "erro", retomável |
+| Conexão cortada, 5xx | Tenta de novo a partir da posição escrita. Depois de 8 falhas seguidas sem progresso, o que está na lista espera e volta sozinho, por cerca de um dia; no `puxa baixar`, "erro", retomável |
 | Conexão muda (Wi-Fi trocou, notebook dormiu) | 30 s sem byte: a conexão é abandonada e conta como falha; a nova continua da posição escrita. 15 s sem conectar: idem |
 | Fluxo único que cai | Recomeça do zero; no máximo 5 reinícios, depois "erro" com o motivo |
 | Arquivo mudou no servidor | Recomeço do zero, com aviso; no terceiro seguido passa para fluxo único |
@@ -263,7 +264,7 @@ Teclado: Cmd/Ctrl+N adiciona, Espaço pausa e retoma, Delete remove, setas andam
 - Comparação de imagem só no macOS, onde as referências são geradas. Em Linux e Windows os mesmos testes rodam sem comparar imagem.
 - `puxa-app --print arquivo.png` usa `ViewportCommand::Screenshot` para a janela real fotografar a si mesma e sair. A gravação de tela está negada neste Mac (conferido por outro time em 22/12/2026); este caminho não precisa dela e não captura a tela do dono.
 - Lista longa: a suíte comum confere, pela contagem de linhas desenhadas, que 5.000 itens desenham só as visíveis. O tempo de quadro é medido em teste próprio, compilado com `--release`: mediana de pelo menos 100 passos completos do egui no `egui_kittest` (lógica, layout e tesselação, sem a placa de vídeo), gravada em `docs/evidencias/quadro.json`. Em perfil de depuração e com a máquina dividida, o número não diz nada sobre o app.
-- Site: `qa/capturar.mjs` com `playwright-core` 1.66.1 e `channel: "chrome"`, sem janela e sem baixar navegador, em 375, 768 e 1440 px.
+- Site: `qa/capturar.mjs` com `playwright-core` 1.66.1, no Chromium, no Firefox e no WebKit do Playwright, sem janela, em 320, 375, 768, 1024, 1440 e 1920 px, nos dois temas, com e sem movimento reduzido. Reprova rolagem lateral, texto cortado, quebrado ou sobreposto, alvo de toque menor que 24 px, imagem ou vídeo que não abre, erro no console e contraste abaixo de AA. Roda no CI.
 - Extensão em navegador de verdade: `extensao/testes/navegador.mjs` abre o Chrome instalado com `--headless=new --remote-debugging-pipe --enable-unsafe-extension-debugging` e `--user-data-dir` temporário, e carrega `extensao/` com o comando CDP `Extensions.loadUnpacked`. Não abre janela, não baixa navegador e não toca no perfil do dono. Dois cuidados que a prova de 23/12 mostrou: apontar os downloads para o temporário com `Browser.setDownloadBehavior`, senão o padrão é a pasta de downloads do usuário; e, depois de matar o PID principal, esperar os processos auxiliares saírem e conferir que não sobrou nenhum com aquele `--user-data-dir`.
 - Leitor de tela de verdade (VoiceOver, NVDA) depende do dono: ligar o VoiceOver muda ajuste do macOS.
 

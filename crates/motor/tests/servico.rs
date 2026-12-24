@@ -11,12 +11,16 @@ use std::time::{Duration, Instant};
 use comum::{Cena, KIB, MIB, SERVIDOR, publicar, sha_igual, tempos};
 use puxa_motor::diario::{Diario, Fase};
 use puxa_motor::dominio::agenda::Agenda;
-use puxa_motor::dominio::estado::{Ajustes, Download, Estado, FILA_PRINCIPAL, Fila, Situacao, Tema};
+use puxa_motor::dominio::estado::{Ajustes, Download, Estado, FILA_PRINCIPAL, Fila, Situacao, Tema, Tempos};
 use puxa_motor::{Categoria, Erro, NaiveDate, NaiveDateTime, NaiveTime, Novo, Servico, Url};
 use tokio::time::sleep;
 
 fn abrir(cena: &Cena) -> Servico {
-    let servico = Servico::abrir(&cena.raiz.path().join("dados"), tempos()).unwrap();
+    abrir_com(cena, tempos())
+}
+
+fn abrir_com(cena: &Cena, tempos: Tempos) -> Servico {
+    let servico = Servico::abrir(&cena.raiz.path().join("dados"), tempos).unwrap();
     // Sem isto o padrão seria a pasta de downloads de verdade.
     let ajustes = Ajustes { pasta_padrao: Some(cena.destino()), ..servico.foto().ajustes };
     servico.mudar_ajustes(ajustes).unwrap();
@@ -405,6 +409,116 @@ async fn erro_fica_na_lista_com_o_motivo_e_retomar_tenta_de_novo() {
     let Situacao::Erro { motivo } = &foto.downloads[0].situacao else { panic!() };
     assert_eq!(motivo, "o servidor respondeu com o código 404");
     assert_eq!(rota.respostas(404), 2);
+}
+
+fn esperando(download: &Download) -> bool {
+    download.situacao == Situacao::NaFila && download.falha_passageira().is_some()
+}
+
+#[tokio::test]
+async fn servidor_fora_do_ar_alem_das_tentativas_nao_para_o_download() {
+    let cena = Cena::nova();
+    let servico = abrir(&cena);
+    let (origem, rota) = publicar("/queda/a.bin", 4 * MIB, |modo| {
+        modo.taxa = Some(MIB as u64);
+        modo.corta_em = Some(256 * KIB as u64);
+    });
+    servico.adicionar(vec![na_fila("/queda/a.bin", FILA_PRINCIPAL)]).unwrap();
+    ate(&servico, meio_dia(), |foto| foto.downloads[0].baixados >= MIB as u64).await;
+
+    rota.mudar(|modo| modo.derruba = true);
+    ate(&servico, meio_dia(), |foto| esperando(&foto.downloads[0])).await;
+    let (na_queda, pedidos) = (rota.intervalos().len(), rota.pedidos());
+    // Três voltas inteiras: 8 tentativas na URL final e 8 na original, em cada uma.
+    let parado = ate(&servico, meio_dia(), |foto| {
+        assert!(!matches!(foto.downloads[0].situacao, Situacao::Erro { .. }), "{:?}", foto.downloads[0]);
+        rota.pedidos() >= pedidos + 48 && esperando(&foto.downloads[0])
+    })
+    .await;
+    assert!(parado.downloads[0].baixados >= MIB as u64, "o que já baixou continua contado");
+    rota.mudar(|modo| modo.derruba = false);
+    let fim = ate(&servico, meio_dia(), concluidos).await;
+
+    sha_igual(caminho(&fim.downloads[0]), &origem);
+    assert_eq!((fim.downloads[0].falha.as_deref(), cena.arquivos().len()), (None, 1));
+    let depois = rota.intervalos().split_off(na_queda);
+    assert!(depois.iter().all(|&(inicio, fim)| (inicio, fim) == (0, 0) || inicio > 0), "{depois:?}");
+}
+
+#[tokio::test]
+async fn quem_espera_a_rede_nao_segura_a_vaga_e_um_dia_desiste() {
+    let cena = Cena::nova();
+    let servico = abrir_com(&cena, Tempos { voltas_sem_progresso: 3, ..tempos() });
+    servico.salvar_fila(Fila { ligada: true, ..fila(FILA_PRINCIPAL, 1, None) }).unwrap();
+    let (_, morto) = publicar("/vaga/morto.bin", KIB, |modo| modo.derruba = true);
+    publicar("/vaga/vivo.bin", KIB, |_| {});
+    let da_fila = |rota| na_fila(rota, FILA_PRINCIPAL);
+    servico.adicionar(vec![da_fila("/vaga/morto.bin"), da_fila("/vaga/vivo.bin")]).unwrap();
+
+    let vivo = |foto: &Estado| matches!(foto.downloads[1].situacao, Situacao::Concluido { .. });
+    let foto = ate(&servico, meio_dia(), vivo).await;
+    assert!(!matches!(foto.downloads[0].situacao, Situacao::Erro { .. }), "{:?}", foto.downloads[0]);
+    let errou = |foto: &Estado| matches!(foto.downloads[0].situacao, Situacao::Erro { .. });
+    let foto = ate(&servico, meio_dia(), errou).await;
+
+    assert_eq!(morto.pedidos(), 3 * 8);
+    assert_eq!(foto.downloads[0].falha, None, "o motivo passou para o erro");
+    assert!(!servico.tem_trabalho());
+}
+
+#[tokio::test]
+async fn retomar_nao_espera_a_proxima_volta() {
+    let cena = Cena::nova();
+    let servico = abrir_com(&cena, Tempos { volta_minima: Duration::from_secs(3600), ..tempos() });
+    let (_, rota) = publicar("/ja/a.bin", KIB, |modo| modo.status = Some(503));
+    let id = servico.adicionar(vec![na_fila("/ja/a.bin", FILA_PRINCIPAL)]).unwrap()[0];
+    let foto = ate(&servico, meio_dia(), |foto| esperando(&foto.downloads[0])).await;
+    assert_eq!(foto.downloads[0].falha_passageira(), Some("o servidor respondeu com o código 503"));
+    rota.mudar(|modo| modo.status = None);
+
+    servico.retomar(id).unwrap();
+
+    ate(&servico, meio_dia(), concluidos).await;
+}
+
+#[tokio::test]
+async fn adicionar_de_novo_o_que_parou_com_erro_continua_o_mesmo() {
+    let cena = Cena::nova();
+    let servico = abrir(&cena);
+    let (origem, rota) = publicar("/de-novo/a.bin", 4 * MIB, |modo| {
+        modo.taxa = Some(MIB as u64);
+        modo.corta_em = Some(256 * KIB as u64);
+    });
+    let pedido = || vec![Novo { pasta: Some(cena.destino()), ..na_fila("/de-novo/a.bin", FILA_PRINCIPAL) }];
+    let ids = servico.adicionar(pedido()).unwrap();
+    ate(&servico, meio_dia(), |foto| foto.downloads[0].baixados >= MIB as u64).await;
+    rota.mudar(|modo| modo.status = Some(403));
+    ate(&servico, meio_dia(), |foto| matches!(foto.downloads[0].situacao, Situacao::Erro { .. })).await;
+    let antes = rota.intervalos().len();
+    rota.mudar(|modo| modo.status = None);
+
+    assert_eq!(servico.adicionar(pedido()).unwrap(), ids);
+
+    let fim = ate(&servico, meio_dia(), concluidos).await;
+    sha_igual(caminho(&fim.downloads[0]), &origem);
+    assert_eq!(cena.arquivos(), ["a.bin"]);
+    let depois = rota.intervalos().split_off(antes);
+    assert!(depois.iter().all(|&(inicio, fim)| (inicio, fim) == (0, 0) || inicio > 0), "{depois:?}");
+}
+
+#[tokio::test]
+async fn no_puxa_baixar_a_falha_que_nao_passa_vira_erro() {
+    let cena = Cena::nova();
+    let servico = abrir(&cena);
+    publicar("/um-so/a.bin", KIB, |modo| modo.derruba = true);
+    let id = servico.comecar(Novo::da_url(endereco("/um-so/a.bin"))).unwrap();
+    let comeco = Instant::now();
+
+    while !matches!(servico.foto().downloads[0].situacao, Situacao::Erro { .. }) {
+        servico.passo_de(id).unwrap();
+        assert!(comeco.elapsed() < Duration::from_secs(60), "{:?}", servico.foto().downloads[0]);
+        sleep(Duration::from_millis(5)).await;
+    }
 }
 
 #[tokio::test]

@@ -10,6 +10,7 @@ use std::io::{self, Write};
 use std::num::NonZeroU64;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use chrono::{Local, NaiveDateTime};
 use futures_util::FutureExt;
@@ -20,7 +21,7 @@ use tokio::task::{JoinError, JoinHandle};
 use crate::api::ARQUIVO_DA_PORTA;
 use crate::diario::{Diario, Fase, se_existe};
 use crate::dominio::estado::{
-    Ajustes, Categoria, Download, Erro, Estado, FILA_PRINCIPAL, Fila, Situacao, Tempos, VERSAO,
+    Ajustes, Categoria, Download, Erro, Estado, FILA_PRINCIPAL, Fila, Situacao, Tempos, Tentativas, VERSAO,
 };
 use crate::dominio::nome::numerado;
 use crate::download::{CONEXOES, Concluido, Controle, Foto, Pedido, baixar};
@@ -64,6 +65,9 @@ struct Interior {
     ativos: HashMap<u64, Ativo>,
     /// Removidos que ainda estavam andando, e se o parcial vai junto.
     removidos: HashMap<u64, bool>,
+    /// Os que pararam por falha passageira e voltam sozinhos.
+    voltas: HashMap<u64, Volta>,
+    entre_voltas: Tempos,
     /// A janela de cada agenda na conferência anterior.
     janelas: HashMap<String, Option<NaiveDateTime>>,
     /// Diários de concluídos. Só saem depois que o `estado.json` guardou a conclusão.
@@ -78,6 +82,13 @@ struct Interior {
 struct Ativo {
     controle: Arc<Controle>,
     tarefa: JoinHandle<Result<Concluido, Erro>>,
+    /// Se uma falha passageira o devolve à fila, em vez de virar erro.
+    insiste: bool,
+}
+
+struct Volta {
+    tentativas: Tentativas,
+    quando: Instant,
 }
 
 impl Servico {
@@ -98,6 +109,8 @@ impl Servico {
             estado,
             ativos: HashMap::new(),
             removidos: HashMap::new(),
+            voltas: HashMap::new(),
+            entre_voltas: tempos.entre_voltas(),
             janelas: HashMap::new(),
             a_apagar: Vec::new(),
             prontos: Vec::new(),
@@ -149,7 +162,8 @@ impl Servico {
         !interior.ativos.is_empty() || interior.estado.downloads.iter().any(vai_andar)
     }
 
-    /// Entram todos ou nenhum.
+    /// Entram todos ou nenhum. O que está na lista com erro, com o mesmo endereço e a mesma pasta,
+    /// volta para a fila e continua de onde parou.
     ///
     /// # Errors
     ///
@@ -161,7 +175,11 @@ impl Servico {
         let mut interior = self.travar();
         novos.iter().try_for_each(|novo| interior.conferir(novo))?;
         let antes = interior.estado.clone();
-        let ids = novos.into_iter().map(|novo| interior.incluir(&self.dados, novo)).collect();
+        let entrar = |novo| match interior.com_erro(&novo) {
+            Some(id) => interior.continuar(id, novo),
+            None => interior.incluir(&self.dados, novo),
+        };
+        let ids = novos.into_iter().map(entrar).collect();
         if let Err(erro) = interior.gravar(&self.dados) {
             interior.estado = antes;
             return Err(erro.into());
@@ -195,21 +213,18 @@ impl Servico {
         self.alterar(|interior| {
             interior.conferir(&novo)?;
             let prontos = &interior.prontos;
-            let mesmos = interior.estado.downloads.iter_mut().filter(|download| {
+            let mesmos = interior.estado.downloads.iter().filter(|download| {
                 e_o_mesmo(download, &novo) && (!esta_concluido(download) || prontos.contains(&download.id))
             });
             // O que falta vem antes do que está pronto.
             let Some(download) = mesmos.min_by_key(|download| esta_concluido(download)) else {
                 return Ok(interior.incluir(&self.dados, Novo { fila: None, ..novo }));
             };
-            if !esta_concluido(download) {
-                download.situacao = Situacao::NaFila;
-                download.fila = None;
-                download.conexoes = novo.conexoes;
-                download.tamanho_esperado = novo.tamanho_esperado;
-                download.ca = novo.ca;
+            let id = download.id;
+            if esta_concluido(download) {
+                return Ok(id);
             }
-            Ok(download.id)
+            Ok(interior.continuar(id, Novo { fila: None, ..novo }))
         })
     }
 
@@ -234,9 +249,10 @@ impl Servico {
         })
     }
 
-    /// Volta para a fila o que está pausado ou com erro.
+    /// Volta para a fila o que está pausado ou com erro. Quem espera uma falha passar tenta já.
     pub fn retomar(&self, id: u64) -> Result<(), Erro> {
         self.alterar(|interior| {
+            interior.voltas.remove(&id);
             let download = interior.download(id)?;
             if matches!(download.situacao, Situacao::Pausado | Situacao::Erro { .. }) {
                 download.situacao = Situacao::NaFila;
@@ -261,6 +277,7 @@ impl Servico {
                 }
                 None => descartar(&diario_de(&self.dados, id), apagar_parcial)?,
             }
+            interior.voltas.remove(&id);
             interior.estado.downloads.retain(|download| download.id != id);
             Ok(())
         })
@@ -385,7 +402,7 @@ impl Servico {
         interior.agendar(agora);
         interior.frear();
         for id in interior.proximos() {
-            self.lancar(&mut interior, id);
+            self.lancar(&mut interior, id, true);
         }
         if interior.sujo {
             interior.gravar(&self.dados)?;
@@ -393,7 +410,8 @@ impl Servico {
         recolhidos
     }
 
-    /// Cuida de um download só, sem filas nem agenda: é o `puxa baixar`.
+    /// Cuida de um download só, sem filas nem agenda: é o `puxa baixar`. Quem o chamou espera na
+    /// linha de comando, então a falha que não passou nas tentativas do download vira erro.
     ///
     /// # Errors
     ///
@@ -408,7 +426,7 @@ impl Servico {
                 .iter()
                 .any(|download| download.id == id && download.situacao == Situacao::NaFila);
         if espera {
-            self.lancar(&mut interior, id);
+            self.lancar(&mut interior, id, false);
         }
         if interior.sujo {
             interior.gravar(&self.dados)?;
@@ -431,8 +449,9 @@ impl Servico {
         ativos.values().for_each(|ativo| ativo.controle.pausar());
         let mut falha = Ok(());
         for (id, ativo) in ativos {
-            let resultado = ativo.tarefa.await;
-            let anotado = self.travar().terminou(&self.dados, id, ativo.controle.foto(), resultado);
+            let Ativo { controle, tarefa, insiste } = ativo;
+            let resultado = tarefa.await;
+            let anotado = self.travar().terminou(&self.dados, id, insiste, controle.foto(), resultado);
             falha = falha.and(anotado);
         }
         self.travar().gravar(&self.dados)?;
@@ -451,7 +470,7 @@ impl Servico {
         Ok(feito)
     }
 
-    fn lancar(&self, interior: &mut Interior, id: u64) {
+    fn lancar(&self, interior: &mut Interior, id: u64, insiste: bool) {
         if interior.encerrando {
             return;
         }
@@ -476,7 +495,7 @@ impl Servico {
             let _trava = trava;
             baixar(&pedido, &tempos, &do_download).await
         });
-        interior.ativos.insert(id, Ativo { controle, tarefa });
+        interior.ativos.insert(id, Ativo { controle, tarefa, insiste });
     }
 }
 
@@ -527,6 +546,7 @@ impl Interior {
             nome: None,
             fila,
             situacao: Situacao::NaFila,
+            falha: None,
             total: None,
             baixados: 0,
             trechos: Vec::new(),
@@ -536,6 +556,26 @@ impl Interior {
             tamanho_esperado,
             ca,
         });
+        id
+    }
+
+    /// O que parou com erro e este pedido repete.
+    fn com_erro(&self, novo: &Novo) -> Option<u64> {
+        let parado =
+            |download: &&Download| matches!(download.situacao, Situacao::Erro { .. }) && e_o_mesmo(download, novo);
+        self.estado.downloads.iter().find(parado).map(|download| download.id)
+    }
+
+    /// Volta a andar do ponto em que parou, com o que foi pedido agora.
+    fn continuar(&mut self, id: u64, novo: Novo) -> u64 {
+        self.voltas.remove(&id);
+        if let Ok(download) = self.download(id) {
+            download.situacao = Situacao::NaFila;
+            download.fila = novo.fila;
+            download.conexoes = novo.conexoes;
+            download.tamanho_esperado = novo.tamanho_esperado;
+            download.ca = novo.ca;
+        }
         id
     }
 
@@ -593,9 +633,9 @@ impl Interior {
             let Some(ativo) = self.ativos.get_mut(&id) else { continue };
             // Pode não estar pronto ainda para o `tokio`: fica para o próximo passo.
             let Some(resultado) = (&mut ativo.tarefa).now_or_never() else { continue };
-            let foto = ativo.controle.foto();
+            let (foto, insiste) = (ativo.controle.foto(), ativo.insiste);
             self.ativos.remove(&id);
-            falha = falha.and(self.terminou(dados, id, foto, resultado));
+            falha = falha.and(self.terminou(dados, id, insiste, foto, resultado));
         }
         falha
     }
@@ -604,33 +644,51 @@ impl Interior {
         &mut self,
         dados: &Path,
         id: u64,
+        insiste: bool,
         foto: Foto,
         resultado: Result<Result<Concluido, Erro>, JoinError>,
     ) -> Result<(), Erro> {
         if let Some(apagar_parcial) = self.removidos.remove(&id) {
             return Ok(descartar(&diario_de(dados, id), apagar_parcial)?);
         }
+        self.sujo = true;
         let Ok(download) = self.download(id) else { return Ok(()) };
         anotar(download, foto);
-        let erro = match resultado {
+        let baixados = download.baixados;
+        let (motivo, passa) = match resultado {
             Ok(Ok(Concluido { caminho, tamanho, avisos })) => {
                 concluir(download, caminho, tamanho);
                 download.avisos = avisos;
+                self.voltas.remove(&id);
                 self.a_apagar.push(diario_de(dados, id));
-                None
+                return Ok(());
             }
             // Quem pausou já deixou a situação certa.
-            Ok(Err(Erro::Pausado)) => None,
-            Ok(Err(erro)) => Some(erro.to_string()),
-            Err(_) => Some("defeito do Puxa: o download morreu".to_owned()),
+            Ok(Err(Erro::Pausado)) => return Ok(()),
+            Ok(Err(erro)) => (erro.to_string(), insiste && erro.passa_com_o_tempo()),
+            Err(_) => ("defeito do Puxa: o download morreu".to_owned(), false),
         };
-        if let (Some(motivo), Ok(download)) = (erro, self.download(id))
-            && download.situacao == Situacao::NaFila
-        {
+        let volta = passa && self.marcar_volta(id, baixados);
+        let Ok(download) = self.download(id) else { return Ok(()) };
+        if volta {
+            download.falha = Some(motivo);
+        } else if download.situacao == Situacao::NaFila {
             download.situacao = Situacao::Erro { motivo };
+            download.falha = None;
         }
-        self.sujo = true;
         Ok(())
+    }
+
+    /// Quando tentar de novo. `false` se já basta.
+    fn marcar_volta(&mut self, id: u64, baixados: u64) -> bool {
+        let nova = || Volta { tentativas: Tentativas::desde(0), quando: Instant::now() };
+        let volta = self.voltas.entry(id).or_insert_with(nova);
+        let Some(espera) = volta.tentativas.falhou(baixados, &self.entre_voltas) else {
+            self.voltas.remove(&id);
+            return false;
+        };
+        volta.quando = Instant::now() + espera;
+        true
     }
 
     fn agendar(&mut self, agora: NaiveDateTime) {
@@ -675,11 +733,13 @@ impl Interior {
                 ocupar(&mut vagas, download.fila.as_deref());
             }
         }
-        let parados = self
-            .estado
-            .downloads
-            .iter()
-            .filter(|download| download.situacao == Situacao::NaFila && !self.ativos.contains_key(&download.id));
+        let agora = Instant::now();
+        // Quem espera uma falha passar não segura a vaga de quem pode andar.
+        let parados = self.estado.downloads.iter().filter(|download| {
+            download.situacao == Situacao::NaFila
+                && !self.ativos.contains_key(&download.id)
+                && self.voltas.get(&download.id).is_none_or(|volta| volta.quando <= agora)
+        });
         let com_vaga = parados.filter(|download| ocupar(&mut vagas, download.fila.as_deref()));
         com_vaga.map(|download| download.id).collect()
     }
@@ -712,6 +772,8 @@ fn anotar(download: &mut Download, foto: Foto) {
     download.trechos = foto.trechos;
     download.retoma = Some(foto.retoma);
     download.avisos = foto.avisos;
+    // O servidor respondeu: o que quer que fosse, passou.
+    download.falha = None;
 }
 
 fn concluir(download: &mut Download, caminho: PathBuf, tamanho: u64) {
@@ -719,6 +781,7 @@ fn concluir(download: &mut Download, caminho: PathBuf, tamanho: u64) {
     download.destino = caminho.parent().map(Path::to_owned);
     download.total = Some(tamanho);
     download.baixados = tamanho;
+    download.falha = None;
     download.situacao = Situacao::Concluido { caminho };
 }
 

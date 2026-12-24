@@ -292,6 +292,14 @@ pub fn marca_do_estado(download: &Download, tokens: &Tokens) -> (char, Color32) 
     }
 }
 
+/// Por que parou, e se volta sem ninguém pedir.
+fn motivo_mostrado(download: &Download) -> Option<String> {
+    if let Situacao::Erro { motivo } = &download.situacao {
+        return Some(motivo.clone());
+    }
+    download.falha_passageira().map(|falha| format!("{falha}; tenta de novo sozinho"))
+}
+
 /// O que o leitor de tela diz da linha: só o que faz sentido naquele estado.
 fn nome_acessivel(download: &Download, ritmo: Option<&Ritmo>) -> String {
     let mut partes = vec![nome_mostrado(download), estado_mostrado(&download.situacao).to_owned()];
@@ -313,9 +321,7 @@ fn nome_acessivel(download: &Download, ritmo: Option<&Ritmo>) -> String {
     if download.retoma == Some(false) && !concluido {
         partes.push("não retoma".to_owned());
     }
-    if let Situacao::Erro { motivo } = &download.situacao {
-        partes.push(motivo.clone());
-    }
+    partes.extend(motivo_mostrado(download));
     partes.extend(download.avisos.iter().map(ToString::to_string));
     partes.join(", ")
 }
@@ -409,8 +415,7 @@ pub fn linha(ui: &mut Ui, tokens: &Tokens, cortes: &mut Cortes, dados: &Linha, r
 
     componentes::foco(ui, tokens, &resposta);
     let mut dica = if cortado { nome_inteiro } else { String::new() };
-    let motivo = if let Situacao::Erro { motivo } = &download.situacao { Some(motivo.clone()) } else { None };
-    for parte in motivo.into_iter().chain(download.avisos.iter().map(ToString::to_string)) {
+    for parte in motivo_mostrado(download).into_iter().chain(download.avisos.iter().map(ToString::to_string)) {
         if !dica.is_empty() {
             dica.push('\n');
         }

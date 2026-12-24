@@ -75,6 +75,7 @@ fn acoes(ui: &mut Ui, tokens: &Tokens, download: &Download, pedidos: &mut Vec<Pe
     let voltar = match &download.situacao {
         Situacao::Erro { .. } => Some((icones::REPETIR, "Tentar de novo")),
         Situacao::Pausado => Some((icones::RETOMAR, "Retomar")),
+        _ if download.falha_passageira().is_some() => Some((icones::REPETIR, "Tentar agora")),
         _ => None,
     };
     if voltar.is_some_and(|(icone, texto)| botao(ui, tokens, Peso::Principal, icone, texto).clicked()) {
@@ -100,7 +101,13 @@ fn frase(retrato: &Retrato, download: &Download, ritmo: Option<&Ritmo>) -> (&'st
         Situacao::NaFila => {
             let fila = download.fila.as_deref().unwrap_or_default();
             let parada = retrato.estado.filas.iter().any(|uma| uma.nome == fila && !uma.ligada);
-            let espera = if parada { format!("a fila {fila} está parada") } else { "espera a vez".to_owned() };
+            let espera = if parada {
+                format!("a fila {fila} está parada")
+            } else if download.falha_passageira().is_some() {
+                "espera para tentar de novo".to_owned()
+            } else {
+                "espera a vez".to_owned()
+            };
             let partes = [andamento, espera].into_iter().filter(|parte| !parte.is_empty());
             ("Na fila", partes.collect::<Vec<_>>().join(", "))
         }
@@ -171,6 +178,9 @@ fn explicacao_e_conexoes(ui: &mut Ui, tokens: &Tokens, download: &Download, ritm
     ui.spacing_mut().item_spacing.y = 6.0;
     for aviso in &download.avisos {
         recado(ui, icones::ALERTA, tokens.laranja_texto, &formato::frase(&aviso.to_string()));
+    }
+    if let Some(falha) = download.falha_passageira() {
+        recado(ui, icones::ALERTA, tokens.laranja_texto, &formato::frase(falha));
     }
     let explicar = |ui: &mut Ui, texto: &str| {
         ui.add(eframe::egui::Label::new(RichText::new(texto).color(tokens.texto_2)).wrap());

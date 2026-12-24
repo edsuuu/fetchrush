@@ -82,7 +82,8 @@ fn pode_pausar(download: &Download) -> bool {
 }
 
 fn pode_retomar(download: &Download) -> bool {
-    matches!(download.situacao, Situacao::Pausado | Situacao::Erro { .. })
+    // Quem espera uma falha passar pode tentar já.
+    matches!(download.situacao, Situacao::Pausado | Situacao::Erro { .. }) || download.falha_passageira().is_some()
 }
 
 /// Os itens da lateral, na ordem em que aparecem.

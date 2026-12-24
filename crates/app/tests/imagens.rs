@@ -81,6 +81,19 @@ fn detalhe_de_cada_estado() {
 }
 
 #[test]
+fn quem_espera_a_rede_diz_o_motivo_e_deixa_tentar_ja() {
+    let mut resultados = SnapshotResults::new();
+    let mut parado = com_trechos(download(1, "debian-13.iso", Situacao::NaFila), 900 * MIB, &[0.0, 0.5], &[0.4, 0.2]);
+    parado.falha = Some("não foi possível falar com o servidor: Connection refused".to_owned());
+    fotografar(&mut resultados, "detalhe-esperando-a-rede", &[(parado, None)], &TAMANHOS[1..2], |janela| {
+        selecionar(janela, "debian-13");
+        janela.get_by_label("Tentar agora");
+        janela.get_by_label("Não foi possível falar com o servidor: Connection refused.");
+        assert!(janela.query_by_label_contains("tenta de novo sozinho").is_some());
+    });
+}
+
+#[test]
 fn desconhecido_na_largura_minima() {
     let mut resultados = SnapshotResults::new();
     fotografar(&mut resultados, "detalhe-desconhecido", &sessao(), &TAMANHOS[..1], |janela| {

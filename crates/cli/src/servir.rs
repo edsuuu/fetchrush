@@ -16,6 +16,7 @@ pub async fn servir(servico: Arc<Servico>, porta: Option<u16>, ate_concluir: boo
     let situacoes = |download: Download| (download.id, download.situacao);
     // O que já estava concluído ou com erro não é novidade.
     let mut vistas: HashMap<u64, Situacao> = servico.foto().downloads.into_iter().map(situacoes).collect();
+    let mut falhas: HashMap<u64, String> = HashMap::new();
     let mut queixa = String::new();
     let mut falhou = false;
     let api = match porta {
@@ -36,7 +37,18 @@ pub async fn servir(servico: Arc<Servico>, porta: Option<u16>, ate_concluir: boo
             }
             Err(_) => {}
         }
-        for (id, situacao) in servico.foto().downloads.into_iter().map(situacoes) {
+        let downloads = servico.foto().downloads;
+        for download in &downloads {
+            match download.falha_passageira() {
+                // Uma vez por queda, e não a cada volta.
+                Some(falha) if falhas.insert(download.id, falha.to_owned()).is_none() => {
+                    crate::avisar(&format!("aviso: download {}: {falha}; tentando de novo sozinho", download.id));
+                }
+                Some(_) => {}
+                None => drop(falhas.remove(&download.id)),
+            }
+        }
+        for (id, situacao) in downloads.into_iter().map(situacoes) {
             if vistas.insert(id, situacao.clone()).as_ref() == Some(&situacao) {
                 continue;
             }
