@@ -4,7 +4,7 @@ mod comum;
 
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use comum::{Cena, KIB, MIB, SERVIDOR, publicar, sha_igual, tempos};
@@ -30,6 +30,9 @@ impl Casa {
     }
 
     async fn com(tempos: Tempos) -> Self {
+        // O servidor vem antes: com a porta dele garantida, cada teste espera por uma só, e quem já
+        // tem a sua acaba e a devolve. Na ordem inversa, todos seguravam uma e esperavam a dele.
+        LazyLock::force(&SERVIDOR);
         let cena = Cena::nova();
         let dados = cena.raiz.path().join("dados");
         let servico = Arc::new(Servico::abrir(&dados, tempos).unwrap());
@@ -78,12 +81,14 @@ impl Casa {
 
 /// Tenta abrir em cada porta da faixa: quem abre fica com ela, sem corrida entre os testes.
 async fn na_faixa(servico: &Arc<Servico>) -> Api {
+    let comeco = Instant::now();
     loop {
         for porta in 4261..=4268 {
             if let Ok(api) = Api::abrir(Arc::clone(servico), porta).await {
                 return api;
             }
         }
+        assert!(comeco.elapsed() < Duration::from_secs(120), "nenhuma porta livre entre 4261 e 4268");
         sleep(Duration::from_millis(100)).await;
     }
 }

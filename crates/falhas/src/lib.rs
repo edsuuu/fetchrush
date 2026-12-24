@@ -15,7 +15,7 @@ use std::net::TcpListener;
 use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::net::TcpStream;
 
@@ -25,14 +25,28 @@ pub use modo::{ContentRange, Corpo, Modo, Troca};
 /// Portas dos testes. A 4260 é da API do Puxa e a 4269, da demonstração.
 const FAIXA: RangeInclusive<u16> = 4261..=4268;
 
+/// Folga para outra suíte acabar. Sem prazo, dois testes que seguram uma porta e querem a segunda
+/// esperariam um pelo outro para sempre.
+const PRAZO_DA_PORTA: Duration = Duration::from_secs(120);
+
 type Rotas = Arc<Mutex<HashMap<String, Arc<Rota>>>>;
 
 /// Primeira porta livre da faixa. Espera se todas estiverem ocupadas.
+///
+/// # Panics
+///
+/// Se nenhuma vagar em 2 minutos.
 pub fn escutar_na_faixa() -> TcpListener {
+    primeira_livre(FAIXA, PRAZO_DA_PORTA)
+}
+
+fn primeira_livre(faixa: RangeInclusive<u16>, prazo: Duration) -> TcpListener {
+    let comeco = Instant::now();
     loop {
-        if let Some(escuta) = FAIXA.into_iter().find_map(|porta| TcpListener::bind(("127.0.0.1", porta)).ok()) {
+        if let Some(escuta) = faixa.clone().find_map(|porta| TcpListener::bind(("127.0.0.1", porta)).ok()) {
             return escuta;
         }
+        assert!(comeco.elapsed() < prazo, "nenhuma porta livre em {faixa:?} depois de {prazo:?}");
         thread::sleep(Duration::from_millis(200));
     }
 }
@@ -174,4 +188,18 @@ impl Rota {
 
 fn travar<T>(trava: &Mutex<T>) -> MutexGuard<'_, T> {
     trava.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "nenhuma porta livre")]
+    fn faixa_ocupada_falha_no_prazo_em_vez_de_esperar_para_sempre() {
+        let ocupada = escutar_na_faixa();
+        let porta = ocupada.local_addr().unwrap().port();
+
+        primeira_livre(porta..=porta, Duration::from_millis(300));
+    }
 }
