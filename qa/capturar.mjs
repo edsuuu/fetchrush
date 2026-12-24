@@ -1,19 +1,31 @@
-// Abre `site/` no Chrome instalado, sem janela, confere a página e grava as imagens dela em
-// `docs/evidencias/design/site-*.png`. Uso, da raiz: node qa/capturar.mjs
+// Confere `site/` no Chromium, no Firefox e no WebKit do Playwright, sem janela, em seis larguras, nos
+// dois temas, com e sem movimento reduzido. Uso, da raiz:
+//
+//   node qa/capturar.mjs                    os três navegadores
+//   node qa/capturar.mjs firefox webkit     só estes
+//   node qa/capturar.mjs --gravar           também refaz docs/evidencias/design/site-*.png
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import * as playwright from 'playwright-core';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 const SITE = join(RAIZ, 'site');
 const IMAGENS = join(RAIZ, 'docs/evidencias/design');
-const TELAS = [{ width: 375, height: 667 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }];
+const TELAS = [
+    { width: 320, height: 568 }, { width: 375, height: 667 }, { width: 768, height: 1024 },
+    { width: 1024, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 },
+];
+const NAVEGADORES = ['chromium', 'firefox', 'webkit'];
 const TEMAS = [['escuro', 'dark'], ['claro', 'light']];
+const argumentos = process.argv.slice(2);
+const pedidos = argumentos.filter((argumento) => argumento !== '--gravar');
+assert.ok(pedidos.every((nome) => NAVEGADORES.includes(nome)), `use ${NAVEGADORES.join(', ')} ou --gravar`);
+const GRAVAR = new Set(argumentos.includes('--gravar') ? [375, 768, 1440].map((largura) => `chromium ${largura} normal`) : []);
 const TIPOS = {
     '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
     '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -48,8 +60,15 @@ async function servir() {
         const caminho = decodeURIComponent(new URL(pedido.url, 'http://x').pathname);
         const arquivo = join(SITE, caminho.endsWith('/') ? `${caminho}index.html` : caminho);
         if (!arquivo.startsWith(SITE + sep) || !existsSync(arquivo)) return resposta.writeHead(404).end();
-        resposta.writeHead(200, { 'Content-Type': TIPOS[extname(arquivo)] ?? 'application/octet-stream' });
-        resposta.end(readFileSync(arquivo));
+        const conteudo = readFileSync(arquivo);
+        const tipo = { 'Content-Type': TIPOS[extname(arquivo)] ?? 'application/octet-stream' };
+        // Como o GitHub Pages: sem intervalo, o WebKit não toca o vídeo.
+        const intervalo = /^bytes=(\d+)-(\d*)$/.exec(pedido.headers.range ?? '');
+        if (!intervalo) return resposta.writeHead(200, tipo).end(conteudo);
+        const inicio = Number(intervalo[1]);
+        const fim = Math.min(Number(intervalo[2] || Infinity), conteudo.length - 1);
+        resposta.writeHead(206, { ...tipo, 'Content-Range': `bytes ${inicio}-${fim}/${conteudo.length}` });
+        resposta.end(conteudo.subarray(inicio, fim + 1));
     });
     for (let porta = 4269; porta > 4260; porta -= 1) {
         servidor.listen(porta, '127.0.0.1');
@@ -118,8 +137,13 @@ const carregadas = new Set();
 /** Toda imagem decodificada e o vídeo tocando: devolve o nome do que foi carregado. */
 const midias = async () => {
     const video = document.querySelector('video');
-    await video.play();
-    while (video.currentTime === 0) await new Promise((pronto) => setTimeout(pronto, 50));
+    const espera = (ms) => new Promise((pronto) => setTimeout(pronto, ms));
+    const andar = async () => {
+        await video.play();
+        while (video.currentTime === 0) await espera(50);
+    };
+    const parado = espera(15_000).then(() => { throw new Error('o vídeo não tocou em 15 s'); });
+    await Promise.race([andar(), parado]);
     const tocado = video.currentSrc;
     // Volta à capa, que é o que se vê antes de tocar.
     video.load();
@@ -128,41 +152,94 @@ const midias = async () => {
         .map((endereco) => endereco.split('/midia/')[1]);
 };
 
-async function conferirTela(navegador, url, tela, [tema, esquema]) {
-    const { contexto, pagina, problemas } = await abrir(navegador, url, { viewport: tela, colorScheme: esquema });
-    const nome = `${tema}-${tela.width}`;
+/** Alvo de toque menor que 24 px. O link no meio de um parágrafo fica de fora, como na WCAG 2.5.8. */
+const alvosPequenos = () => [...document.querySelectorAll('a[href], button, input, summary, video')]
+    .filter((elemento) => elemento.checkVisibility() && !elemento.closest('p'))
+    .flatMap((elemento) => {
+        const { width, height } = elemento.getBoundingClientRect();
+        const nome = elemento.textContent.trim().slice(0, 40) || elemento.tagName;
+        return Math.min(width, height) < 24 ? [`${nome}: ${width.toFixed(1)} x ${height.toFixed(1)}`] : [];
+    });
+
+/** Controle ou número que quebrou em duas linhas, e texto escrito por cima de outro. */
+const textoTorto = () => {
+    const linhasDe = (no) => {
+        const trecho = document.createRange();
+        trecho.selectNodeContents(no);
+        return [...trecho.getClientRects()].filter(({ width, height }) => width > 1 && height > 1);
+    };
+    const quebrados = [...document.querySelectorAll('.relogio, .botao, .topo nav a, .rodape a')]
+        .filter((elemento) => elemento.checkVisibility())
+        .filter((elemento) => new Set(linhasDe(elemento).map(({ top }) => Math.round(top))).size > 1)
+        .map((elemento) => `quebrou em duas linhas: ${elemento.textContent.trim()}`);
+
+    const textos = [];
+    const andar = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (andar.nextNode()) {
+        const no = andar.currentNode;
+        if (no.data.trim() && no.parentElement.checkVisibility()) {
+            textos.push(...linhasDe(no).map((caixa) => ({ no, caixa })));
+        }
+    }
+    const sobrepostos = textos.flatMap(({ no, caixa }, indice) => textos.slice(indice + 1)
+        .filter(({ no: outro, caixa: dele }) => {
+            const largura = Math.min(caixa.right, dele.right) - Math.max(caixa.left, dele.left);
+            const altura = Math.min(caixa.bottom, dele.bottom) - Math.max(caixa.top, dele.top);
+            // A caixa de uma linha é mais alta que a letra: encostar um pouco não é sobrepor.
+            return outro !== no && largura > 1 && altura > 0.4 * Math.min(caixa.height, dele.height);
+        })
+        .map(({ no: outro }) => `um por cima do outro: ${no.data.trim().slice(0, 30)} e ${outro.data.trim().slice(0, 30)}`));
+    return [...quebrados, ...sobrepostos];
+};
+
+async function conferirTela(navegador, url, tela, [tema, esquema], movimento) {
+    const nome = `${navegador.browserType().name()} ${tela.width} px ${tema}, movimento ${movimento}`;
+    const opcoes = { viewport: tela, colorScheme: esquema, reducedMotion: movimento === 'reduzido' ? 'reduce' : 'no-preference' };
+    const { contexto, pagina, problemas } = await abrir(navegador, url, opcoes);
     const controle = pagina.locator('[data-tempo]');
     await controle.waitFor();
-    // Sozinha, a medida começa a andar, e o botão para.
-    await pagina.waitForFunction(() => Number(document.querySelector('[data-tempo]').value) > 0.3);
-    await pagina.getByRole('button', { name: 'Pausar' }).click();
-    const parado = await controle.inputValue();
-    await pagina.waitForTimeout(300);
-    assert.equal(await controle.inputValue(), parado, `${nome}: o Pausar não parou`);
+    if (movimento === 'reduzido') {
+        await pagina.waitForTimeout(400);
+        assert.equal(await pagina.locator('[data-relogio]').innerText(), '2,04 s', `${nome}: andou sem ninguém pedir`);
+        assert.equal(await pagina.locator('[data-botao]').isVisible(), false, nome);
+    } else {
+        // Sozinha, a medida começa a andar, e o botão para.
+        await pagina.waitForFunction(() => Number(document.querySelector('[data-tempo]').value) > 0.3);
+        await pagina.getByRole('button', { name: 'Pausar' }).click();
+        const parado = await controle.inputValue();
+        await pagina.waitForTimeout(300);
+        assert.equal(await controle.inputValue(), parado, `${nome}: o Pausar não parou`);
+    }
     await controle.fill('2.05');
     await pagina.evaluate(async () => {
         await document.fonts.ready;
         await Promise.all([...document.images].map((imagem) => ((imagem.loading = 'eager'), imagem.decode())));
     });
-    assert.ok(await pagina.evaluate(() => [...document.fonts].some((fonte) => fonte.status === 'loaded')));
+    assert.ok(await pagina.evaluate(() => [...document.fonts].some((fonte) => fonte.status === 'loaded')), nome);
     for (const midia of await pagina.evaluate(midias)) carregadas.add(midia);
+    for (const link of await pagina.locator('.topo nav a').all()) assert.ok(await link.isVisible(), `${nome}: menu`);
     assert.deepEqual(await pagina.evaluate(sobras), [], `${nome}: passa da largura`);
     assert.deepEqual(await pagina.evaluate(contrasteBaixo), [], `${nome}: contraste abaixo de AA`);
-    // Mexer nos controles rola a tela: a primeira dobra é fotografada do topo.
-    await pagina.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
-    if (tema === 'escuro') await pagina.screenshot({ path: join(IMAGENS, `site-dobra-${tela.width}.png`) });
-    await pagina.screenshot({ path: join(IMAGENS, `site-${nome}.png`), fullPage: true });
+    assert.deepEqual(await pagina.evaluate(alvosPequenos), [], `${nome}: alvo de toque menor que 24 px`);
+    assert.deepEqual(await pagina.evaluate(textoTorto), [], `${nome}: texto`);
+    if (GRAVAR.has(`${navegador.browserType().name()} ${tela.width} ${movimento}`)) {
+        // Mexer nos controles rola a tela: a primeira dobra é fotografada do topo.
+        await pagina.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+        if (tema === 'escuro') await pagina.screenshot({ path: join(IMAGENS, `site-dobra-${tela.width}.png`) });
+        await pagina.screenshot({ path: join(IMAGENS, `site-${tema}-${tela.width}.png`), fullPage: true });
+    }
     // A medida inteira: os dois terminam.
     await controle.fill(await controle.getAttribute('max'));
     assert.match(await pagina.locator('[data-aviso]').innerText(), /Os dois terminaram/);
     assert.equal(await pagina.locator('.mapa[data-mapa-uma][data-estado=concluido]').count(), 1);
+    assert.deepEqual(await pagina.evaluate(textoTorto), [], `${nome}: texto no fim da medida`);
     assert.deepEqual(problemas, [], `${nome}: erros na página`);
     await contexto.close();
 }
 
 /** Tudo por Tab, na ordem, com o foco à vista; e todo link local leva a algum lugar. */
 async function conferirTecladoELinks(navegador, url) {
-    const { contexto, pagina } = await abrir(navegador, url, { viewport: TELAS[2], reducedMotion: 'reduce' });
+    const { contexto, pagina } = await abrir(navegador, url, { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     await pagina.locator('[data-tempo]').waitFor();
     const total = await pagina.locator('a[href]:visible, button:visible, input:visible, video:visible').count();
     let anterior = '';
@@ -192,16 +269,8 @@ async function conferirTecladoELinks(navegador, url) {
     return { focaveis: total, enderecos: enderecos.length };
 }
 
-/** Movimento reduzido, sem JavaScript e sem o traço: o conteúdo continua lá. */
-async function conferirSemMovimento(navegador, url) {
-    const calma = await abrir(navegador, url, { viewport: TELAS[0], reducedMotion: 'reduce' });
-    await calma.pagina.locator('[data-tempo]').waitFor();
-    await calma.pagina.waitForTimeout(400);
-    assert.equal(await calma.pagina.locator('[data-relogio]').innerText(), '2,04 s', 'andou sem ninguém pedir');
-    assert.equal(await calma.pagina.locator('[data-botao]').isVisible(), false);
-    assert.deepEqual(calma.problemas, []);
-    await calma.contexto.close();
-
+/** Sem JavaScript e sem o traço: o conteúdo continua lá. */
+async function conferirSemJavaScript(navegador, url) {
     for (const tela of TELAS) {
         const semJs = await abrir(navegador, url, { viewport: tela, javaScriptEnabled: false });
         assert.equal(await semJs.pagina.locator('h1').isVisible(), true);
@@ -223,31 +292,49 @@ async function conferirSemMovimento(navegador, url) {
 }
 
 conferirDados();
-// O perfil temporário do Chrome vai para uma pasta nossa, apagada no fim.
+// Os perfis temporários vão para uma pasta nossa, apagada no fim.
 const temporario = mkdtempSync(join(process.platform === 'darwin' ? '/private/tmp' : tmpdir(), 'puxa-'));
 process.env.TMPDIR = temporario;
+/** No macOS, o Firefox procura o perfil de quem roda e pode nem abrir ("Could not find profile folder"). */
+function casaDoFirefox() {
+    // As pastas nascem aqui porque as que o macOS cria numa casa nova não podem ser apagadas.
+    for (const pasta of ['Desktop', 'Documents', 'Downloads', 'Library/Application Support', 'Library/Caches']) {
+        mkdirSync(join(temporario, pasta), { recursive: true });
+    }
+    return { ...process.env, HOME: temporario, CFFIXED_USER_HOME: temporario };
+}
 let servidor;
 let navegador;
 try {
     const site = await servir();
     servidor = site.servidor;
-    navegador = await chromium.launch({ channel: 'chrome', headless: true });
-    for (const tela of TELAS) {
-        for (const tema of TEMAS) {
-            await conferirTela(navegador, site.url, tela, tema);
-            console.log(`ok  ${tela.width} px ${tema[0]}: sem rolagem horizontal, contraste AA, sem erro no console`);
+    for (const nome of pedidos.length ? pedidos : NAVEGADORES) {
+        const casaPropria = nome === 'firefox' && process.platform === 'darwin';
+        navegador = await playwright[nome].launch(casaPropria ? { env: casaDoFirefox() } : {});
+        for (const tela of TELAS) {
+            for (const tema of TEMAS) {
+                for (const movimento of ['normal', 'reduzido']) {
+                    await conferirTela(navegador, site.url, tela, tema, movimento);
+                }
+            }
+            console.log(`ok  ${nome} ${navegador.version()}, ${tela.width} px: dois temas, com e sem movimento reduzido`);
         }
+        await conferirSemJavaScript(navegador, site.url);
+        console.log(`ok  ${nome}: sem JavaScript e sem o traço`);
+        // No macOS, o Tab do WebKit pula os links por ajuste do sistema, e o do Firefox entra no vídeo de outro jeito.
+        if (nome === 'chromium') {
+            const { focaveis, enderecos } = await conferirTecladoELinks(navegador, site.url);
+            console.log(`ok  teclado: ${focaveis} controles com foco à vista; ${enderecos} endereços conferidos`);
+        }
+        await navegador.close();
     }
     const arquivos = readdirSync(join(SITE, 'midia')).sort();
     assert.deepEqual([...carregadas].sort(), arquivos, 'mídia em site/midia/ que a página não carregou');
     console.log(`ok  mídias carregadas na página (${arquivos.length}), com o vídeo tocando: ${arquivos.join(', ')}`);
-    const { focaveis, enderecos } = await conferirTecladoELinks(navegador, site.url);
-    console.log(`ok  teclado: ${focaveis} controles com foco à vista; ${enderecos} endereços conferidos`);
-    await conferirSemMovimento(navegador, site.url);
-    console.log('ok  movimento reduzido, sem JavaScript e sem o traço');
 } finally {
     await navegador?.close();
     servidor?.closeAllConnections();
     servidor?.close();
-    rmSync(temporario, { recursive: true, force: true });
+    // Os processos auxiliares do navegador ainda gravam por um instante depois de fechar.
+    rmSync(temporario, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }

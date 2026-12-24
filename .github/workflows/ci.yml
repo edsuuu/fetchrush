@@ -55,3 +55,17 @@ jobs:
             docs/evidencias/design/*.diff.png
             docs/evidencias/design/*.new.png
           if-no-files-found: ignore
+
+  pagina:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: qa
+      - run: npx playwright-core install --with-deps chromium firefox webkit
+        working-directory: qa
+      - name: Página em Chromium, Firefox e WebKit, de 320 a 1920 px
+        run: node qa/capturar.mjs
