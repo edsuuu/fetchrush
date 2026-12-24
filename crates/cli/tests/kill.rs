@@ -1,8 +1,8 @@
 //! O processo de verdade morrendo no meio, com os prazos do produto.
 
 use std::fs;
-use std::io::Read;
-use std::path::PathBuf;
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, LazyLock};
 use std::thread::{self, sleep};
@@ -61,11 +61,10 @@ impl Scene {
         };
         let paths = folder.map(|entry| entry.unwrap().path());
         let journals = paths.filter(|path| path.extension().is_some_and(|end| end == "json"));
-        let segments =
-            journals.filter_map(|path| Journal::read(&path).unwrap()).flat_map(|journal| match journal.phase {
-                Phase::DownloadingSegments { segments, .. } => segments,
-                _ => Vec::new(),
-            });
+        let segments = journals.filter_map(|path| read_journal(&path)).flat_map(|journal| match journal.phase {
+            Phase::DownloadingSegments { segments, .. } => segments,
+            _ => Vec::new(),
+        });
         segments.collect()
     }
 
@@ -78,6 +77,19 @@ impl Scene {
         let end = self.run(&["list", "--json"]).finish();
         assert!(end.status.success(), "{}", String::from_utf8_lossy(&end.stderr));
         serde_json::from_slice(&end.stdout).unwrap()
+    }
+}
+
+/// Lido de fora do processo que grava: no Windows, o diário pode estar proibido enquanto é trocado.
+fn read_journal(path: &Path) -> Option<Journal> {
+    let began = Instant::now();
+    loop {
+        match Journal::read(path) {
+            Err(error) if error.kind() == ErrorKind::PermissionDenied && began.elapsed() < Duration::from_secs(1) => {
+                sleep(Duration::from_millis(1));
+            }
+            result => return result.unwrap(),
+        }
     }
 }
 

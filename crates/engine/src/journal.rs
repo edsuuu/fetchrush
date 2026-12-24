@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock};
 
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,10 @@ use crate::domain::name::numbered;
 use crate::domain::segments::Span;
 use crate::domain::state::Warning;
 use crate::domain::validator::Validator;
+
+/// Quem lê os diários dos outros não pode pegar um deles no meio da troca: no Windows, por um
+/// instante, ele aparece como proibido ou ausente. Basta valer neste processo, o único na pasta.
+static SWAP: RwLock<()> = RwLock::new(());
 
 /// O que permite continuar um download depois que o processo morre. Nunca diz mais do que o
 /// disco tem: quem grava sincroniza o arquivo antes.
@@ -43,7 +48,10 @@ impl Journal {
 
     /// `None` se não existe ou não dá para entender: nos dois casos o download recomeça.
     pub fn read(path: &Path) -> io::Result<Option<Self>> {
-        let text = if_exists(fs::read(path))?;
+        let text = {
+            let _still = SWAP.read().unwrap_or_else(PoisonError::into_inner);
+            if_exists(fs::read(path))?
+        };
         let journal = text.and_then(|text| serde_json::from_slice::<Self>(&text).ok());
         Ok(journal.map(|journal| Self { path: path.to_owned(), ..journal }))
     }
@@ -57,6 +65,8 @@ impl Journal {
         let mut file = File::create(&temporary)?;
         file.write_all(&serde_json::to_vec(self)?)?;
         file.sync_all()?;
+        drop(file);
+        let _alone = SWAP.write().unwrap_or_else(PoisonError::into_inner);
         fs::rename(temporary, &self.path)
     }
 
@@ -107,6 +117,7 @@ impl Journal {
     }
 
     pub fn delete(path: &Path) -> io::Result<()> {
+        let _alone = SWAP.write().unwrap_or_else(PoisonError::into_inner);
         if_exists(fs::remove_file(path)).map(drop)
     }
 
@@ -149,6 +160,9 @@ pub(crate) fn if_exists<T>(result: io::Result<T>) -> io::Result<Option<T>> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+
     use super::*;
 
     #[test]
@@ -166,5 +180,32 @@ mod tests {
         fs::create_dir(folder).unwrap();
         journal.discard().unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn journal_being_replaced_is_always_readable_by_the_others() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("1.json");
+        let text = String::new;
+        let journal =
+            Journal::new(path.clone(), text(), text(), folder.path().into(), "x".into(), Phase::DownloadingStream);
+        journal.save().unwrap();
+        let is_over = AtomicBool::new(false);
+
+        thread::scope(|scope| {
+            let readers = [(); 4].map(|()| {
+                scope.spawn(|| {
+                    while !is_over.load(Ordering::SeqCst) {
+                        assert!(Journal::read(&path)?.is_some(), "o diário nunca falta nem aparece pela metade");
+                    }
+                    Ok::<_, io::Error>(())
+                })
+            });
+            let saved = (0..1000).try_for_each(|_| journal.save());
+            is_over.store(true, Ordering::SeqCst);
+
+            saved.unwrap();
+            readers.into_iter().for_each(|reader| reader.join().unwrap().unwrap());
+        });
     }
 }
