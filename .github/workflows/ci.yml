@@ -15,7 +15,7 @@ env:
   AWS_LC_SYS_PREBUILT_NASM: "1"
 
 jobs:
-  testar:
+  test:
     strategy:
       fail-fast: false
       matrix:
@@ -27,36 +27,37 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - run: cargo test -p puxa-motor --test caos --test propriedades --locked -- --include-ignored
-      - run: cargo test -p puxa-cli --test matar --locked -- --include-ignored
+      - run: cargo test -p fetchrush-engine --test chaos --test properties --locked -- --include-ignored
+      - run: cargo test -p fetchrush-cli --test kill --locked -- --include-ignored
       - run: cargo build --release --locked
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Extensão contra a API de verdade
-        run: node --test extensao/testes/simulado.test.mjs
-      - name: Extensão no Chrome
-        # No Windows o Chrome não recebe o protocolo pelo cano do Node.
-        if: runner.os != 'Windows'
-        run: node extensao/testes/navegador.mjs
+      - run: npm ci
+        working-directory: qa
+      - run: npx playwright install --with-deps chromium
+        working-directory: qa
+      - name: Extensão contra a API de verdade e no Chromium
+        run: npx playwright test --project extension-api --project extension
+        working-directory: qa
       - uses: actions/upload-artifact@v7
         with:
-          name: puxa-${{ runner.os }}
+          name: fetchrush-${{ runner.os }}
           path: |
-            target/release/puxa${{ runner.os == 'Windows' && '.exe' || '' }}
-            target/release/puxa-app${{ runner.os == 'Windows' && '.exe' || '' }}
+            target/release/fetchrush${{ runner.os == 'Windows' && '.exe' || '' }}
+            target/release/fetchrush-app${{ runner.os == 'Windows' && '.exe' || '' }}
           if-no-files-found: error
       - name: Imagens que saíram diferentes
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: diferencas-${{ runner.os }}
+          name: image-differences-${{ runner.os }}
           path: |
-            docs/evidencias/design/*.diff.png
-            docs/evidencias/design/*.new.png
+            docs/evidence/design/*.diff.png
+            docs/evidence/design/*.new.png
           if-no-files-found: ignore
 
-  pagina:
+  page:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -65,7 +66,8 @@ jobs:
           node-version: 24
       - run: npm ci
         working-directory: qa
-      - run: npx playwright-core install --with-deps chromium firefox webkit
+      - run: npx playwright install --with-deps chromium firefox webkit
         working-directory: qa
       - name: Página em Chromium, Firefox e WebKit, de 320 a 1920 px
-        run: node qa/capturar.mjs
+        run: npx playwright test --project chromium --project firefox --project webkit
+        working-directory: qa

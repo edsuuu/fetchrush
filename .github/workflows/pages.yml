@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  empacotar:
+  package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -23,15 +23,15 @@ jobs:
           path: site
 
   # Em outro job: no mesmo, a publicação às vezes não acha o artefato recém-enviado.
-  publicar:
-    needs: empacotar
+  deploy:
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       pages: write
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.publicacao.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - id: publicacao
+      - id: deployment
         uses: actions/deploy-pages@v5

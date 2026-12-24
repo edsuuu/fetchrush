@@ -4,7 +4,8 @@
 *.diff.png
 *.new.png
 *.old.png
-# Dependências do teste da página.
+# Dependências e saída dos testes no Playwright.
 node_modules/
+/qa/test-results/
 # Downloads da demonstração do README.
-/baixados/
+/downloads/

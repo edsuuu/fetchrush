@@ -1,34 +1,32 @@
 # Fontes e ícones do aplicativo
 
-Tudo aqui é embutido em `puxa-app`. O egui lê TTF e OTF, não WOFF2.
+Tudo aqui é embutido em `fetchrush-app`. O egui lê TTF e OTF, não WOFF2.
 
 | Arquivo | Origem e versão | Licença | Como foi feito |
 |---|---|---|---|
-| `fontes/BigShouldersDisplay-ExtraBold.ttf`, `-ext.ttf` | npm `@fontsource/big-shoulders-display` 5.3.1, peso 800, recortes `latin` e `latin-ext` | OFL-1.1, `OFL-big-shoulders-display.txt` | `fontes/converter.swift` (WOFF2 para TTF, tabelas sem alteração) |
-| `fontes/IBMPlexMono-Regular.ttf`, `-Medium.ttf` e os `-ext.ttf` | npm `@fontsource/ibm-plex-mono` 5.3.2, pesos 400 e 500, recortes `latin` e `latin-ext` | OFL-1.1, `OFL-ibm-plex-mono.txt` | `fontes/converter.swift` |
-| `fontes/IBMPlexSans-Regular.ttf`, `-SemiBold.ttf` | IBM Plex Sans 3.005, TTF completo (latim, grego e cirílico), copiado de `assets/fonts/ibm-plex-sans` do editor Zed | OFL-1.1, `OFL-ibm-plex-sans.txt` | cópia sem alteração |
-| `icones/Phosphor.ttf` | Phosphor Icons 2.1, regular, da crate `egui-phosphor` 0.15.0 | MIT, `LICENSE-phosphor.txt` | cópia sem alteração |
+| `fonts/BigShouldersDisplay-ExtraBold.ttf`, `-ext.ttf` | npm `@fontsource/big-shoulders-display` 5.3.1, peso 800, recortes `latin` e `latin-ext` | OFL-1.1, `OFL-big-shoulders-display.txt` | WOFF2 para TTF, tabelas sem alteração |
+| `fonts/IBMPlexMono-Regular.ttf`, `-Medium.ttf` e os `-ext.ttf` | npm `@fontsource/ibm-plex-mono` 5.3.2, pesos 400 e 500, recortes `latin` e `latin-ext` | OFL-1.1, `OFL-ibm-plex-mono.txt` | WOFF2 para TTF, tabelas sem alteração |
+| `fonts/IBMPlexSans-Regular.ttf`, `-SemiBold.ttf` | IBM Plex Sans 3.005, TTF completo (latim, grego e cirílico), copiado de `assets/fonts/ibm-plex-sans` do editor Zed | OFL-1.1, `OFL-ibm-plex-sans.txt` | cópia sem alteração |
+| `icons/Phosphor.ttf` | Phosphor Icons 2.1, regular, da crate `egui-phosphor` 0.15.0 | MIT, `LICENSE-phosphor.txt` | cópia sem alteração |
 
 Escrita que nenhuma delas tem (japonês, árabe) sai com a fonte do sistema.
 
 ## Refazer
 
-```sh
-swift converter.swift ibm-plex-mono-latin-400-normal.woff2 IBMPlexMono-Regular.ttf
-```
+A conversão foi feita uma vez, com o CoreText do macOS, e o resultado está no repositório. Para uma fonte nova, qualquer decodificador de WOFF2 serve, como o `woff2_decompress` do Google; depois, atualize as somas abaixo.
 
 ## SHA-256
 
 ```
-b0593ba6d674696f47d96f0dca83a12747d7bcfc5c8b579fe3bccb1fdb550195  fontes/BigShouldersDisplay-ExtraBold-ext.ttf
-06d50ebd43bd417630b1aea1c918b291616727d77900f147f78d41f0649d8522  fontes/BigShouldersDisplay-ExtraBold.ttf
-29bfe31113c428699e051b6ec563606d24de505503f06f41c0fc9108ea7aed97  fontes/IBMPlexMono-Medium-ext.ttf
-21f6bd3c89554f78b331f8ef4e0ce3f9194ef9fac81d6271ccc6ec5cd6972016  fontes/IBMPlexMono-Medium.ttf
-9347de2d7c389a94d73d8f55d5efeb0421f334b7134fab5cab989f5b0a42faf0  fontes/IBMPlexMono-Regular-ext.ttf
-0990afc752d6fb57875ca191b135d94e17798bece149d3ae901c84b52b697adc  fontes/IBMPlexMono-Regular.ttf
-975dcda37d80f038dcd143c22e33ca2d97a0cc5a929aace1c749153b0fe1afa5  fontes/IBMPlexSans-Regular.ttf
-a20caf8286023a6a7a85e40b1d2a4ae9fc3e3b1f9eda8f4c542dd4986af67bb1  fontes/IBMPlexSans-SemiBold.ttf
-06b91e022b7ee899a63efced879392a74f0bacbda54e4467e9f663220d173a10  icones/Phosphor.ttf
+b0593ba6d674696f47d96f0dca83a12747d7bcfc5c8b579fe3bccb1fdb550195  fonts/BigShouldersDisplay-ExtraBold-ext.ttf
+06d50ebd43bd417630b1aea1c918b291616727d77900f147f78d41f0649d8522  fonts/BigShouldersDisplay-ExtraBold.ttf
+29bfe31113c428699e051b6ec563606d24de505503f06f41c0fc9108ea7aed97  fonts/IBMPlexMono-Medium-ext.ttf
+21f6bd3c89554f78b331f8ef4e0ce3f9194ef9fac81d6271ccc6ec5cd6972016  fonts/IBMPlexMono-Medium.ttf
+9347de2d7c389a94d73d8f55d5efeb0421f334b7134fab5cab989f5b0a42faf0  fonts/IBMPlexMono-Regular-ext.ttf
+0990afc752d6fb57875ca191b135d94e17798bece149d3ae901c84b52b697adc  fonts/IBMPlexMono-Regular.ttf
+975dcda37d80f038dcd143c22e33ca2d97a0cc5a929aace1c749153b0fe1afa5  fonts/IBMPlexSans-Regular.ttf
+a20caf8286023a6a7a85e40b1d2a4ae9fc3e3b1f9eda8f4c542dd4986af67bb1  fonts/IBMPlexSans-SemiBold.ttf
+06b91e022b7ee899a63efced879392a74f0bacbda54e4467e9f663220d173a10  icons/Phosphor.ttf
 ```
 
 Origem das conversões:

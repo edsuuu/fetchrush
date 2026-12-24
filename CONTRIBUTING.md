@@ -1,10 +1,10 @@
 # Como contribuir
 
-Comece pelas [primeiras tarefas](docs/primeiras-tarefas.md) ou abra uma issue contando o que quer mudar antes de um trabalho grande.
+Comece pelas [primeiras tarefas](docs/first-tasks.md) ou abra uma issue contando o que quer mudar antes de um trabalho grande.
 
 ## Preparar
 
-Rust 1.97.1 ou mais novo (veja o [README](README.md#instalar)). Os testes da extensão e do site pedem Node 24. O da extensão usa o Chrome instalado; o do site, os navegadores do Playwright.
+Rust 1.97.1 ou mais novo (veja o [README](README.md#instalar)). Os testes da extensão e do site rodam no Playwright e pedem Node 24.
 
 ## Antes de abrir o PR
 
@@ -12,20 +12,26 @@ Rust 1.97.1 ou mais novo (veja o [README](README.md#instalar)). Os testes da ext
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test -p puxa-motor --test caos --test propriedades -- --include-ignored   # motor
-cargo test -p puxa-cli --test matar -- --include-ignored                        # motor
-node --test extensao/testes/simulado.test.mjs                                   # extensão
-(cd qa && npm ci && npx playwright-core install chromium firefox webkit)        # site, só na primeira vez
-node qa/capturar.mjs                                                            # site
+cargo test -p fetchrush-engine --test chaos --test properties -- --include-ignored   # motor
+cargo test -p fetchrush-cli --test kill -- --include-ignored                             # linha de comando
+(cd qa && npm ci && npx playwright install chromium firefox webkit)                  # só na primeira vez
+(cd qa && npx playwright test)                                                       # extensão e site
 ```
 
-Quem muda `site/` refaz as imagens com `node qa/capturar.mjs --gravar`.
+Quem muda `site/` refaz as imagens com `RECORD_MEDIA=1 npx playwright test --project chromium`, dentro de `qa/`.
 
-Os testes usam só `127.0.0.1`, nas portas 4261 a 4269, e pastas temporárias. Nunca apontam para a sua lista de downloads.
+As ferramentas do projeto são tarefas do `cargo xtask`: `rules` tira cada regra contra arquivo corrompido e confere que um teste falha, `measure` refaz a medida de 1 e 8 conexões e `capture` refaz os prints da janela (só no macOS). O vídeo sai de um teste, e a capa é um quadro dele:
+
+```sh
+KITTEST_RECORD=1 cargo test -p fetchrush-app --features video --test walkthrough
+ffmpeg -y -ss 22 -i site/media/fetchrush.mp4 -frames:v 1 site/media/fetchrush-poster.png
+```
+
+Os testes usam só `127.0.0.1`, nas portas 4751 a 4759, e pastas temporárias. Nunca apontam para a sua lista de downloads.
 
 ## Como o código é organizado
 
-- Regra de negócio sem rede, disco ou relógio fica em `crates/motor/src/dominio/`.
+- Regra de negócio sem rede, disco ou relógio fica em `crates/engine/src/domain/`.
 - Uma dependência nova precisa de motivo; a versão é travada com `=` no `Cargo.toml` da raiz.
 - Correção de erro vem com o teste que falhava.
 - Na tela: teclado, foco visível, contraste AA e a opção de reduzir movimento.

@@ -1402,6 +1402,69 @@ dependencies = [
 ]
 
 [[package]]
+name = "fetchrush-app"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "egui_kittest",
+ "fetchrush-engine",
+ "fetchrush-faults",
+ "image",
+ "rfd",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "fetchrush-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "fetchrush-engine",
+ "fetchrush-faults",
+ "reqwest",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "fetchrush-engine"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "chrono",
+ "directories",
+ "fetchrush-faults",
+ "futures-util",
+ "getrandom 0.4.4",
+ "http-body-util",
+ "httpdate",
+ "hyper",
+ "hyper-util",
+ "percent-encoding",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.22",
+ "tokio",
+]
+
+[[package]]
+name = "fetchrush-faults"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "rcgen",
+ "sha2",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3247,69 +3310,6 @@ name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
-
-[[package]]
-name = "puxa-app"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "egui_kittest",
- "image",
- "puxa-falhas",
- "puxa-motor",
- "rfd",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "puxa-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "puxa-falhas",
- "puxa-motor",
- "reqwest",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "puxa-falhas"
-version = "0.1.0"
-dependencies = [
- "clap",
- "rcgen",
- "sha2",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "puxa-motor"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "chrono",
- "directories",
- "futures-util",
- "getrandom 0.4.4",
- "http-body-util",
- "httpdate",
- "hyper",
- "hyper-util",
- "percent-encoding",
- "puxa-falhas",
- "reqwest",
- "serde",
- "serde_json",
- "subtle",
- "tempfile",
- "thiserror 2.0.22",
- "tokio",
-]
 
 [[package]]
 name = "pxfm"
@@ -5440,6 +5440,19 @@ name = "xml-rs"
 version = "0.8.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
+
+[[package]]
+name = "xtask"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clap",
+ "fetchrush-engine",
+ "fetchrush-faults",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "yasna"

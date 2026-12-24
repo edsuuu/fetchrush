@@ -1,0 +1,180 @@
+/* Design system da página do Fetchrush. Cores iguais às de crates/app/src/theme.rs.
+   Demonstração dos componentes: docs/design-system.html. */
+
+@font-face { font-family: "Big Shoulders"; font-weight: 800; font-display: swap;
+    src: url("fonts/big-shoulders-display-800.woff2") format("woff2"); }
+@font-face { font-family: "Plex Mono"; font-weight: 400; font-display: swap;
+    src: url("fonts/ibm-plex-mono-400.woff2") format("woff2"); }
+@font-face { font-family: "Plex Mono"; font-weight: 500; font-display: swap;
+    src: url("fonts/ibm-plex-mono-500.woff2") format("woff2"); }
+
+:root {
+    color-scheme: light dark;
+    --background: light-dark(#fafafa, #0e0e0e);
+    --surface: light-dark(#ffffff, #171717);
+    --surface-2: light-dark(#f0f0f0, #1f1f1f);
+    --border: light-dark(#dadada, #2e2e2e);
+    --control-border: light-dark(#767676, #7a7a7a);
+    --text: light-dark(#141414, #f2f2f2);
+    --text-2: light-dark(#5c5c5c, #a8a8a8);
+    --orange: #ff6a00;
+    --on-orange: #0e0e0e;
+    --orange-text: light-dark(#b84700, #ff6a00);
+    --track: light-dark(#141414, #363636);
+    --idle-segment: light-dark(#8a8a8a, #9a9a9a);
+    --ready: #4cc38a;
+    --tip: #ffd9bf;
+    --error: light-dark(#c62a1f, #ff6b5e);
+
+    --title-font: "Big Shoulders", "Arial Narrow", sans-serif;
+    --mono-font: "Plex Mono", ui-monospace, monospace;
+    --body-font: system-ui, sans-serif;
+
+    --space-1: 4px; --space-2: 8px; --space-3: 16px; --space-4: 24px; --space-5: 40px; --space-6: 72px; --space-7: 120px;
+    --radius: 4px;
+    --fast: 120ms;
+    --curve: cubic-bezier(.2, .7, .2, 1);
+    --margin: clamp(16px, 5vw, 72px);
+    --width: 1296px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--background); color: var(--text); font: 16px/1.55 var(--body-font); }
+h1, h2, h3 { font-family: var(--title-font); font-weight: 800; line-height: .95; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(3.25rem, 8vw, 6.5rem); }
+h2 { font-size: clamp(2.5rem, 5.5vw, 4.5rem); }
+h3 { font-size: 1.75rem; }
+p { margin: 0; text-wrap: pretty; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--orange-text); text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+code, pre, .mono { font-family: var(--mono-font); font-size: .875em; }
+code { overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid var(--orange-text); outline-offset: 3px; }
+
+.band { max-width: calc(var(--width) + 2 * var(--margin)); margin: 0 auto; padding-inline: var(--margin); }
+.section { padding-block: var(--space-7) 0; }
+.section > p { color: var(--text-2); max-width: 62ch; margin-top: var(--space-3); }
+.skip-link { position: absolute; left: var(--space-3); top: -100px; background: var(--orange); color: var(--on-orange);
+    padding: var(--space-2) var(--space-3); border-radius: var(--radius); z-index: 1; }
+.skip-link:focus { top: var(--space-2); }
+
+/* Cabeçalho e rodapé */
+.topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4);
+    padding-block: var(--space-3); }
+.brand { display: flex; align-items: center; gap: var(--space-2); font: 800 2rem/1 var(--title-font); color: var(--text);
+    text-decoration: none; }
+.brand img { width: 34px; }
+.topbar nav, .footer { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
+.topbar nav a, .footer > * { padding-block: var(--space-1); }
+.topbar nav a { color: var(--text); text-decoration: none; }
+.topbar nav a:hover { color: var(--orange-text); }
+.footer { margin-top: var(--space-7); padding-block: var(--space-4) var(--space-5); border-top: 1px solid var(--border);
+    color: var(--text-2); font-size: .875rem; }
+
+/* Botões e controle de tempo */
+.button { font: 600 .9375rem/1 var(--body-font); min-height: 40px; min-width: 104px; padding: 0 var(--space-3);
+    border-radius: var(--radius); border: 1px solid var(--control-border); background: var(--surface);
+    color: var(--text); cursor: pointer; transition: background-color var(--fast) var(--curve); }
+.button:hover { background: var(--surface-2); }
+.button:active { border-color: var(--orange-text); }
+.button:disabled { opacity: .45; cursor: default; }
+.button-primary { background: var(--orange); border-color: var(--orange); color: var(--on-orange); }
+.button-primary:hover { background: #ff8126; }
+input[type="range"] { accent-color: var(--orange); min-width: 0; height: 40px; margin: 0; }
+
+/* Mapa de trechos: o arquivo é uma barra escura cortada em trechos que enchem.
+   --filled de cada trecho vai de 0 a 1; flex-grow é o tamanho dele no arquivo. */
+.map { display: flex; gap: var(--gap, 4px); height: var(--height, 16px); counter-reset: segment; }
+.segment { flex: 1 1 0; min-width: 0; position: relative; background: var(--track); }
+.segment::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--filled, 0) * 100%);
+    background: var(--color, var(--orange)); }
+.map[data-status="downloading"] .segment:not(.full, .empty)::after { content: ""; position: absolute; top: 0; bottom: 0;
+    width: 3px; left: max(0px, calc(var(--filled, 0) * 100% - 3px)); background: var(--tip); }
+.map[data-status="completed"] { --color: var(--ready); }
+.map[data-status="paused"], .map[data-status="error"] { --color: var(--idle-segment); }
+.map[data-status="error"] { border-bottom: 3px solid var(--error); }
+.map-numbered { margin-top: 26px; }
+.map-numbered .segment { counter-increment: segment; }
+.map-numbered .segment > i { position: absolute; bottom: 100%; left: 0; font: normal 500 .8125rem/1.9 var(--mono-font);
+    color: var(--text-2); }
+.map-numbered .segment > i::before { content: counter(segment); }
+
+/* Primeira dobra: a corrida medida */
+.hero { padding-top: var(--space-5); }
+.hero h1 { max-width: 14ch; }
+.hero > p { font-size: clamp(1.0625rem, 1.6vw, 1.25rem); color: var(--text-2); max-width: 56ch;
+    margin-top: var(--space-3); }
+@media (min-width: 1100px) {
+    .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); column-gap: var(--space-5);
+        align-items: end; }
+    .hero h1 { font-size: 5.5rem; }
+    .race { grid-column: 1 / -1; }
+}
+.race { margin: var(--space-5) 0 0; }
+.lane + .lane { margin-top: var(--space-4); }
+.lane-name { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 0 var(--space-3); }
+.lane-name h2 { font-size: clamp(1.75rem, 3vw, 2.5rem); }
+.lane-name p { font: 800 clamp(2rem, 4.5vw, 3.5rem)/1 var(--title-font); }
+.lane-name small { font: 400 .875rem var(--mono-font); color: var(--text-2); margin-right: var(--space-2); }
+.lane:first-child .lane-name p { color: var(--orange-text); }
+.lane .map { margin-bottom: 0; }
+.lane:first-child .map { --height: clamp(64px, 12vh, 120px); }
+.lane + .lane .map { --height: 28px; margin-top: var(--space-2); }
+.controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
+    margin-top: var(--space-3); }
+/* A largura sai da fonte do próprio relógio: "32,51 s" cabe em qualquer navegador. */
+.clock { font: 500 1.125rem var(--mono-font); min-width: 7ch; text-align: right; white-space: nowrap; }
+.controls.without-button { grid-template-columns: minmax(0, 1fr) auto; }
+.race figcaption { display: grid; gap: var(--space-2); margin-top: var(--space-3); color: var(--text-2);
+    font-size: .875rem; }
+.race .status { color: var(--text); font-weight: 600; font-size: 1rem; min-height: 1.55em; }
+
+/* Aplicativo */
+.window { margin: var(--space-5) 0 0; }
+.window a { display: block; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.window video { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
+.screens { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: var(--space-5); margin-top: var(--space-5); }
+.screens figure { margin: 0; }
+.screens img { border: 1px solid var(--border); border-radius: 8px; }
+.screens figcaption, .note { color: var(--text-2); font-size: .875rem; margin-top: var(--space-2); }
+.window figcaption { color: var(--text-2); font-size: .875rem; margin-top: var(--space-2); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 0 var(--space-5);
+    margin: var(--space-5) 0 0; }
+.facts > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--space-3); padding-block: var(--space-3);
+    border-top: 1px solid var(--border); }
+.facts dt { font: 800 1.5rem/1.1 var(--title-font); }
+.facts dd { margin: 0; color: var(--text-2); }
+
+/* Quando dá errado: situação, a barra e o que acontece com ela */
+.cases { list-style: none; margin: var(--space-5) 0 0; padding: 0; }
+.cases li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.3fr);
+    gap: var(--space-3) var(--space-4); align-items: center; padding-block: var(--space-4); border-top: 1px solid var(--border); }
+.cases p { color: var(--text-2); }
+.cases .map { --height: 24px; }
+
+/* Começar */
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: var(--space-4);
+    margin-top: var(--space-5); }
+.steps > * { min-width: 0; }
+.steps p { color: var(--text-2); margin-top: var(--space-2); }
+pre { margin: var(--space-3) 0 0; padding: var(--space-3); background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+
+@media (max-width: 760px) {
+    .cases li { grid-template-columns: minmax(0, 1fr); }
+    .facts > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+    .section { padding-top: var(--space-6); }
+    .map { gap: var(--gap, 3px); }
+    .topbar nav { column-gap: var(--space-3); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    * { transition: none !important; animation: none !important; }
+}

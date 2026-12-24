@@ -1,18 +1,18 @@
-Puxa
-Copyright 2026 Contribuidores do Puxa
+Fetchrush
+Copyright 2026 Contribuidores do Fetchrush
 
 Licenciado sob a Apache License, Versão 2.0 (arquivo LICENSE).
 
 Este produto inclui componentes de terceiros, que mantêm as próprias licenças:
 
 - Big Shoulders Display (fonte), SIL Open Font License 1.1.
-  assets/fontes/OFL-big-shoulders-display.txt e site/fontes/OFL-big-shoulders-display.txt
+  assets/fonts/OFL-big-shoulders-display.txt e site/fonts/OFL-big-shoulders-display.txt
 - IBM Plex Sans (fonte), SIL Open Font License 1.1.
-  assets/fontes/OFL-ibm-plex-sans.txt
+  assets/fonts/OFL-ibm-plex-sans.txt
 - IBM Plex Mono (fonte), SIL Open Font License 1.1.
-  assets/fontes/OFL-ibm-plex-mono.txt e site/fontes/OFL-ibm-plex-mono.txt
+  assets/fonts/OFL-ibm-plex-mono.txt e site/fonts/OFL-ibm-plex-mono.txt
 - Phosphor Icons, licença MIT.
-  assets/icones/LICENSE-phosphor.txt
+  assets/icons/LICENSE-phosphor.txt
 
 A origem e a soma SHA-256 de cada arquivo estão em assets/README.md.
 As bibliotecas Rust são baixadas do crates.io na compilação, nas versões do

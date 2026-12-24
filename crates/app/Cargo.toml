@@ -1,7 +1,7 @@
 [package]
-name = "puxa-app"
-description = "Janela do Puxa"
-default-run = "puxa-app"
+name = "fetchrush-app"
+description = "Janela do Fetchrush"
+default-run = "fetchrush-app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,19 +10,19 @@ publish.workspace = true
 
 [features]
 default = ["tls"]
-tls = ["puxa-motor/tls", "puxa-falhas/tls"]
+tls = ["fetchrush-engine/tls", "fetchrush-faults/tls"]
 video = ["egui_kittest/video"]
 
 [dependencies]
 eframe.workspace = true
 image.workspace = true
-puxa-motor.workspace = true
+fetchrush-engine.workspace = true
 rfd.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
-puxa-falhas.workspace = true
+fetchrush-faults.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 
