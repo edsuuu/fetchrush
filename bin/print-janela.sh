@@ -30,7 +30,8 @@ servir() {
     servidor=$!
     abertos="$abertos $servidor"
     espera=100
-    until curl -s -o /dev/null -r 0-0 --max-time 2 "http://127.0.0.1:$porta/$nome"; do
+    # O endereço só é escrito depois de a porta abrir: uma resposta na porta pode ser de outro programa.
+    until grep -q "/$nome" "$pasta/$porta.txt"; do
         espera=$((espera - 1))
         if [ "$espera" -eq 0 ] || ! kill -0 "$servidor" 2>/dev/null; then
             cat "$pasta/$porta.txt" >&2
