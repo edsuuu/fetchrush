@@ -235,3 +235,20 @@ Nenhum defeito do motor apareceu, e nenhum arquivo de `src` mudou nesta tarefa.
 | `img/janela.png` | Continua no repositório, porque o README a usa |
 | Critério 30 | "não testado" até o CI rodar, mesmo com a parte local passando |
 | Defeitos achados | Relatados em `docs/validacao.md`, "Para o dev". Nenhum foi corrigido pelo QA |
+
+## Correções da validação final (23/12/2026)
+
+| Ponto | Decisão e motivo |
+|---|---|
+| Queda de rede longa | Na lista, falha que passa com o tempo devolve o download para a fila com espera, em vez de "erro" para sempre. Vale para todo item da lista, com fila ou "começar agora": a queda é a mesma para os dois |
+| O que passa com o tempo | Rede, silêncio, 408, 429 e 5xx. O corte de servidor que não retoma fica de fora: cada volta baixaria o arquivo inteiro de novo, e o critério 36 pede "erro" |
+| Por que há um fim | Endereço com erro de digitação e servidor extinto dão a mesma falha que a rede caída. São 240 voltas sem nenhum byte novo, com espera de 30 s a 5 min: cerca de um dia. Enquanto isso, o motivo aparece na lista, e a vaga fica para os outros |
+| `servir --ate-concluir` | Espera junto: quem o usa quer os arquivos. Um servidor morto segura o comando por cerca de um dia; o aviso sai na primeira queda e Ctrl-C encerra |
+| `puxa baixar` | Continua desistindo depois das tentativas do download: há alguém ou um script esperando o código de saída, e rodar de novo retoma |
+| `adicionar` do que está com erro | Reativa o mesmo item, como o `baixar` já fazia, em vez de baixar outra cópia. O que está na fila, pausado ou concluído não muda |
+| Pedido que nem chega a sair | Falha ao montar o pedido ou ao seguir o redirecionamento deixou de ser `Erro::Rede`: esperar não a resolve |
+| Porta dos testes | Prazo de 2 min para conseguir uma, e a suíte da API toma a do servidor antes das outras: ninguém mais segura uma porta esperando a segunda |
+| `bin/print-janela.sh` | Espera o servidor escrever o endereço, o que só acontece depois de a porta abrir, em vez de aceitar qualquer resposta nela |
+| `qa/capturar.mjs` | Trocou o Chrome instalado pelos três navegadores do Playwright. Só grava imagem com `--gravar`, para o CI e quem confere não sujarem o repositório |
+| Firefox do Playwright neste Mac | Não abria por procurar o perfil do usuário. O roteiro dá a ele uma casa temporária, o que também o separa do perfil de quem roda. No Linux do CI isso não é preciso |
+| Alvo de 24 px | Link no meio de um parágrafo fica de fora, a exceção da WCAG 2.5.8. Teclado é conferido só no Chromium: no macOS, o Tab do WebKit pula links por ajuste do sistema |
