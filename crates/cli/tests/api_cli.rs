@@ -191,8 +191,8 @@ fn criterion_39_with_the_folder_busy_the_other_commands_suggest_add() {
 fn criterion_39_without_an_api_on_the_other_side_add_and_list_exit_with_code_3() {
     let scene = Scene::new();
     let content = generate(9, 4 * 1024 * KIB);
-    SERVER.publish("/sem-api/slow.bin", Mode { content, rate: Some(32 * KIB as u64), ..Mode::default() });
-    let url = SERVER.url("/sem-api/slow.bin");
+    SERVER.publish("/no-api/slow.bin", Mode { content, rate: Some(32 * KIB as u64), ..Mode::default() });
+    let url = SERVER.url("/no-api/slow.bin");
     // O `download` segura a pasta e não abre API.
     let _download = scene.start(&["download", &url, "-o", "destination"]);
     wait_until(|| scene.data().join("journals/1.json").exists());

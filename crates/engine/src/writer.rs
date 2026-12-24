@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn name_claimed_by_another_journal_is_refused_even_without_the_file() {
         let root = tempfile::tempdir().unwrap();
-        let destination = root.path().join("destino");
+        let destination = root.path().join("destination");
         fs::create_dir(&destination).unwrap();
         let new = |id: &str, folder: PathBuf, name: &str, phase| {
             let path = root.path().join(format!("journals/{id}.json"));
@@ -215,7 +215,7 @@ mod tests {
         let finishing = |name: &str| Phase::Finishing { final_name: name.into(), size: 3 };
         let others = [
             // A mesma pasta escrita de outro jeito, e um nome que no macOS e no Windows é o mesmo.
-            new("1", destination.join("../destino"), "Disco.IMG", Phase::DownloadingStream),
+            new("1", destination.join("../destination"), "Disco.IMG", Phase::DownloadingStream),
             // Achou `disk.img` ocupado ao publicar e morreu antes de criar o nome final.
             new("2", destination.clone(), "outro.img", finishing("disco (1).img")),
             new("3", root.path().join("outra pasta"), "disco (2).img", Phase::DownloadingStream),

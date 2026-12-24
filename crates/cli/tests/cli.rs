@@ -430,8 +430,8 @@ fn criterion_24_wrong_argument_prints_one_line() {
         (&["remove", "a\nb"], "'a b' não serve em <ID>: use o número que aparece no `fetchrush list`"),
         (&["download"], "faltou <URLS>..."),
         (&["download", url, "--connections"], "falta o valor de --connections <CONNECTIONS>"),
-        (&["list", "--nothing"], "o fetchrush não conhece --nada"),
-        (&["nothing"], "o fetchrush não conhece nada"),
+        (&["list", "--nothing"], "o fetchrush não conhece --nothing"),
+        (&["nothing"], "o fetchrush não conhece nothing"),
         (&["list", "--json=1"], "não entendi o comando"),
     ];
     for (arguments, expected) in cases {

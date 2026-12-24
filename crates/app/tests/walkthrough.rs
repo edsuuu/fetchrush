@@ -65,7 +65,7 @@ fn add_split_pause_drop_resume_and_complete() {
     folder.prefix("fetchrush-");
     let root = if cfg!(target_os = "macos") { folder.tempdir_in("/private/tmp") } else { folder.tempdir() };
     let root = root.unwrap();
-    let (data, destination) = (root.path().join("dados"), root.path().join("downloads"));
+    let (data, destination) = (root.path().join("data"), root.path().join("downloads"));
     // Menor que os 30 s do produto, para o vídeo não ficar parado; maior que o tempo de as outras
     // conexões terminarem, para a divisão do trecho mudo acontecer antes.
     let timings = Timings { silence: Duration::from_secs(12), ..Timings::default() };

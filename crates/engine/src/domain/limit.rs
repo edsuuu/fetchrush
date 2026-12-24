@@ -65,7 +65,7 @@ impl Bucket {
         self.advance(now);
         let rate = self.rate?.get() as f64;
         let abandoned =
-            self.abandoned.iter().filter(|slot| slot.until < ticket.until).map(|ticket| ticket.bytes).sum::<f64>();
+            self.abandoned.iter().filter(|slot| slot.until < ticket.until).map(|slot| slot.bytes).sum::<f64>();
         (self.paid < ticket.until)
             .then(|| Duration::from_secs_f64((ticket.until - abandoned - self.paid).max(0.0) / rate))
     }
@@ -79,7 +79,7 @@ impl Bucket {
             return;
         };
         let rate = rate.get() as f64;
-        let abandoned = self.abandoned.iter().map(|ticket| ticket.bytes).sum::<f64>();
+        let abandoned = self.abandoned.iter().map(|slot| slot.bytes).sum::<f64>();
         let cap = self.charged - abandoned + rate * SLACK.as_secs_f64();
         // Crédito devolvido pode passar do teto: é tempo que alguém já esperou.
         self.paid = (self.paid + rate * elapsed.as_secs_f64()).min(cap).max(self.paid);
