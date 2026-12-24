@@ -96,7 +96,8 @@ async fn criterion_13_global_limit_applies_to_the_sum_and_changes_at_once() {
         let with_4 = measure(3).await;
         limit.change(per_second(MIB / 2));
         sleep(Duration::from_secs(2)).await;
-        let with_half = measure(4).await;
+        // Um bloco chega a 408 KiB: em poucos segundos desta taxa, ele sozinho passa da tolerância.
+        let with_half = measure(12).await;
         controls.iter().for_each(Control::pause);
         [with_1, with_4, with_half]
     };
