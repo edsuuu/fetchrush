@@ -238,8 +238,11 @@ fn kill_while_saving_the_state_does_not_lose_the_list() {
     let scene = Scene::new();
     // Uma lista grande, para a gravação durar o bastante para ser interrompida.
     let urls: Vec<String> = (0..1000).map(|number| SERVER.url(&format!("/state/{number}"))).collect();
-    let batch: Vec<&str> = std::iter::once("add").chain(urls.iter().map(String::as_str)).collect();
-    assert!(scene.run(&batch).finish().status.success());
+    // Em partes: no Windows, um comando não passa de 32767 caracteres.
+    for part in urls.chunks(250) {
+        let batch: Vec<&str> = std::iter::once("add").chain(part.iter().map(String::as_str)).collect();
+        assert!(scene.run(&batch).finish().status.success());
+    }
     let [state, temporary] = ["state.json", "state.json.tmp"].map(|name| scene.data().join(name));
     let size = || fs::metadata(&state).map(|data| data.len()).ok();
     let mut confirmed = 1000;
