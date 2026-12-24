@@ -42,6 +42,7 @@ export async function esperar(oQue, condicao, prazo = 30_000) {
 /** Sobe um servidor do Node na primeira porta livre da faixa. */
 export async function servidor(atender) {
     const http = createServer(atender);
+    const prazo = Date.now() + 120_000;
     for (;;) {
         for (const porta of FAIXA) {
             http.listen(porta, '127.0.0.1');
@@ -59,6 +60,7 @@ export async function servidor(atender) {
                 if (erro.code !== 'EADDRINUSE') throw erro;
             }
         }
+        if (Date.now() > prazo) throw new Error(`nenhuma porta livre em ${FAIXA.join(', ')}`);
         await dormir(200);
     }
 }
