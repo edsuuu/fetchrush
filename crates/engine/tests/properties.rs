@@ -1,5 +1,5 @@
 //! As regras contra arquivo corrompido (`docs/architecture.md`) com pausas, trocas, intrusos e
-//! concorrência em pontos sorteados. Aqui entra o que um caso fixo não pega; `bin/regras.py` tira
+//! concorrência em pontos sorteados. Aqui entra o que um caso fixo não pega; `cargo xtask rules` tira
 //! cada regra do código e confere que algum teste reclama.
 
 mod common;

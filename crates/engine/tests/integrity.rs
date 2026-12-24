@@ -591,12 +591,16 @@ async fn journal_never_promises_a_byte_missing_from_the_file() {
             let Phase::DownloadingSegments { segments, .. } = &journal.phase else {
                 break;
             };
+            // O diário nasce antes do `.fetchrush`, ainda sem prometer nada.
+            if segments.iter().all(|segment| segment.position == segment.start) {
+                continue;
+            }
             let partial = fs::read(journal.partial()).unwrap();
             for segment in segments {
                 let promised = segment.start as usize..segment.position as usize;
                 assert!(partial[promised.clone()] == source[promised]);
             }
-            checked += usize::from(segments.iter().any(|segment| segment.position > segment.start));
+            checked += 1;
         }
         checked
     };

@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "cada arquivo de teste compila a sua cópia e usa uma parte")]
 
 use std::fs;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -68,6 +69,9 @@ impl Scene {
     /// Baixa até passar de `bytes` e pausa, como quem fecha o programa no meio.
     pub async fn download_until(&self, path: &str, bytes: usize) {
         let control = Control::default();
+        // O andamento só conta o que o disco já guardou. Sem limite, um disco parado por meio segundo
+        // deixava a rede trazer o resto do arquivo antes da pausa.
+        control.limit().change(NonZeroU64::new(MIB as u64));
         let timings = timings();
         let pause = async {
             while control.snapshot().downloaded < bytes as u64 {
