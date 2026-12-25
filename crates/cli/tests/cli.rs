@@ -1,5 +1,7 @@
 //! Os comandos do `fetchrush` sobre a mesma pasta de dados: fila, lista, Ctrl-C e a trava.
 
+mod interrupter;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
@@ -10,6 +12,7 @@ use std::thread::{self, sleep};
 use std::time::{Duration, Instant, SystemTime};
 
 use fetchrush_faults::{Mode, Route, Server, generate, sha256};
+use interrupter::{Interrupter, own_console};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -41,6 +44,7 @@ impl Scene {
         // A pasta atual é a da cena: um `-o` esquecido não escreve fora dela.
         command.args(arguments).current_dir(self.root.path()).env("FETCHRUSH_DIR", self.data());
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        own_console(&mut command);
         command
     }
 
@@ -215,24 +219,21 @@ fn criterion_39_with_the_lock_taken_every_command_exits_with_code_3() {
     assert!(list[0]["downloaded"].as_u64().unwrap() > 0, "o progresso de quem morreu está na lista");
 }
 
-/// O mesmo sinal do Ctrl-C no terminal.
-#[cfg(unix)]
-fn interrupt(process: Process) -> Output {
-    let pid = process.child.id().to_string();
-    assert!(Command::new("kill").args(["-INT", &pid]).status().unwrap().success());
+fn interrupt(interrupter: &mut Interrupter, process: Process) -> Output {
+    interrupter.interrupt(process.child.id());
     process.finish()
 }
 
-#[cfg(unix)]
 #[test]
 fn criterion_24_ctrl_c_on_serve_leaves_it_queued_with_the_progress() {
+    let mut interrupter = Interrupter::start();
     let scene = Scene::new();
     publish("/c24-serve/a.bin", 8 * MIB, 128 * KIB);
     assert!(scene.fetchrush(&["add", &SERVER.url("/c24-serve/a.bin"), "-o", "destination"]).status.success());
     let process = scene.start(&["serve", "--no-api"]);
     wait_until(|| scene.guaranteed(1) > 0);
 
-    let interrupted = interrupt(process);
+    let interrupted = interrupt(&mut interrupter, process);
 
     assert_eq!(interrupted.status.code(), Some(0), "{}", text(&interrupted.stderr));
     let list = scene.list();
@@ -241,16 +242,16 @@ fn criterion_24_ctrl_c_on_serve_leaves_it_queued_with_the_progress() {
     assert_eq!(scene.files(), ["a.bin.fetchrush"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn criterion_24_ctrl_c_pauses_cleanly_and_running_again_resumes() {
+    let mut interrupter = Interrupter::start();
     let scene = Scene::new();
     let (source, route) = publish("/c24/a.bin", 8 * MIB, 128 * KIB);
     let url = SERVER.url("/c24/a.bin");
     let process = scene.start(&["download", &url, "-o", "destination"]);
     wait_until(|| scene.guaranteed(1) > 0);
 
-    let interrupted = interrupt(process);
+    let interrupted = interrupt(&mut interrupter, process);
 
     let messages = text(&interrupted.stderr);
     assert_eq!(interrupted.status.code(), Some(130), "{messages}");
@@ -270,9 +271,9 @@ fn criterion_24_ctrl_c_pauses_cleanly_and_running_again_resumes() {
     assert_eq!(scene.list().len(), 1);
 }
 
-#[cfg(unix)]
 #[test]
 fn criterion_24_ctrl_c_on_the_second_address_and_running_again_does_not_repeat_the_first() {
+    let mut interrupter = Interrupter::start();
     let scene = Scene::new();
     let (_, route_a) = publish("/c24-batch/a.bin", MIB, 100 * MIB);
     let (source_b, _) = publish("/c24-batch/b.bin", 8 * MIB, 128 * KIB);
@@ -282,7 +283,7 @@ fn criterion_24_ctrl_c_on_the_second_address_and_running_again_does_not_repeat_t
     let process = scene.start(&command);
     wait_until(|| scene.guaranteed(2) > 0);
 
-    let interrupted = interrupt(process);
+    let interrupted = interrupt(&mut interrupter, process);
 
     let messages = text(&interrupted.stderr);
     assert_eq!(interrupted.status.code(), Some(130), "{messages}");
@@ -301,16 +302,16 @@ fn criterion_24_ctrl_c_on_the_second_address_and_running_again_does_not_repeat_t
 }
 
 /// Entre o arquivo ficar pronto e o `fetchrush` perceber passa até um quarto de segundo.
-#[cfg(unix)]
 #[test]
 fn criterion_24_ctrl_c_with_the_file_just_completed_does_not_repeat_it() {
     publish("/c24-ready/a.bin", KIB, MIB);
     publish("/c24-ready/b.bin", KIB, MIB);
     let [a, b] = ["a", "b"].map(|name| SERVER.url(&format!("/c24-ready/{name}.bin")));
-    let interrupt_when_a_is_ready = |scene: &Scene, command: &[&str]| {
+    let mut interrupter = Interrupter::start();
+    let mut interrupt_when_a_is_ready = |scene: &Scene, command: &[&str]| {
         let process = scene.start(command);
         wait_until(|| scene.destination().join("a.bin").exists());
-        interrupt(process)
+        interrupt(&mut interrupter, process)
     };
 
     let alone = Scene::new();

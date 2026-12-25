@@ -12,6 +12,8 @@ const VIEWPORTS = [
     { width: 320, height: 568 }, { width: 375, height: 667 }, { width: 768, height: 1024 },
     { width: 1024, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 },
 ];
+/** Só o `npm run record` regrava as imagens. Variável escrita no comando não funciona no Windows. */
+const RECORDS = process.env.npm_lifecycle_event === 'record';
 const RECORDED_WIDTHS = [375, 768, 1440];
 let site: LocalServer;
 
@@ -89,7 +91,7 @@ for (const viewport of VIEWPORTS) {
                     expect(await page.evaluate(PageAudit.smallTargets)).toEqual([]);
                     expect(await page.evaluate(PageAudit.brokenText, ONE_LINE)).toEqual([]);
 
-                    const recorded = process.env.RECORD_MEDIA && browserName === 'chromium' && reducedMotion === 'no-preference';
+                    const recorded = RECORDS && browserName === 'chromium' && reducedMotion === 'no-preference';
                     if (recorded && RECORDED_WIDTHS.includes(viewport.width)) {
                         await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
                         const folder = join(EVIDENCE, 'design');

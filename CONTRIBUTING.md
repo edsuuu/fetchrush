@@ -18,7 +18,7 @@ cargo test -p fetchrush-cli --test kill -- --include-ignored                    
 (cd qa && npx playwright test)                                                       # extensão e site
 ```
 
-Quem muda `site/` refaz as imagens com `RECORD_MEDIA=1 npx playwright test --project chromium`, dentro de `qa/`.
+Quem muda `site/` refaz as imagens com `npm run record`, dentro de `qa/`.
 
 As ferramentas do projeto são tarefas do `cargo xtask`: `rules` tira cada regra contra arquivo corrompido e confere que um teste falha, `measure` refaz a medida de 1 e 8 conexões e `capture` refaz os prints da janela (só no macOS). O vídeo sai de um teste, e a capa é um quadro dele:
 
