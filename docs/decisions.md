@@ -281,3 +281,19 @@ A lista dizia "baixando" por mais de um minuto depois de a rede cair: o estado s
 | Conexão muda conta como parada depois de um sexto do limite de silêncio (5 s dos 30 s) | Menos que isso piscaria com servidor lento. O limite de 30 s, que derruba a conexão, não mudou |
 | Espera pela vez no limite de velocidade continua "baixando" | Ali quem segura é o Fetchrush, não a rede |
 | O motivo da falha só aparece quando a rodada de tentativas acaba, como antes | Uma queda de meio segundo não deve encher a tela de avisos |
+
+## Plano de fechamento (25/12/2026)
+
+Tomadas no planejamento, sem aprovação humana. O que falta: provar o Ctrl-C no Windows, fechar a passagem para o inglês e o defeito da lista, refazer a página pela ficha do `fetchrush` no `DESIGN.md` do programa e deixar README, validação e imagens em dia.
+
+| Decisão | Opções | Escolha e motivo |
+|---|---|---|
+| Como rodar o CI sem tocar na `main` | `workflow_dispatch`; abrir PR; gatilho de `push` na branch | `push` em `work/english`. O CI nunca rodou (nenhuma execução no GitHub), a `main` não tem `workflow_dispatch` e PR está proibido. O `push` usa o arquivo da própria branch. O nome da branch sai do gatilho quando ela for juntada |
+| Minutos do repositório privado | um workflow só; dois, por caminho | Dois. `ci.yml` (Rust e extensão, Linux e Windows) ignora mudança só em `site/`, `docs/` e `*.md`; `page.yml` (página nos três navegadores) roda só com `site/` ou `qa/`. O minuto de Windows conta em dobro, e a página vai mudar várias vezes |
+| Ctrl-C do teste no Windows | PowerShell chamando a API do console; `windows-sys` com `unsafe` no teste; mudar o produto para aceitar outro sinal | PowerShell, como já está em `crates/cli/tests/interrupter/`. Se em três execuções do CI ele não entregar o sinal, entra `windows-sys` só em `dev-dependencies` da CLI. O produto não muda: `tokio::signal::ctrl_c` já é o caminho do Windows |
+| Texto de 20 px em coluna de 62 caracteres, como a ficha pede, contra "sem coluna estreita nem texto miúdo" | seguir a ficha ao pé da letra; largura cheia; a letra cresce com a tela | A letra cresce: 20 px é o piso (celular) e chega a 28 px em 1440 e 32 px em 1920, mantendo os 62 caracteres. A coluna passa a ocupar cerca de dois terços da tela, e mídia e prateleira vão na largura toda. A ficha fica fora desta pasta: a diferença está escrita aqui |
+| Os links da página gravam arquivo no disco de quem visita? | gerar e salvar 32 MiB de verdade; só mostrar na prateleira | Só mostrar. Nada é salvo nem pedido à rede, e a página diz isso. Salvar 32 MiB sem pedir é falta de educação e exigiria teste de download nos três navegadores |
+| Tempos na prateleira | um tempo para cada caso; só os medidos | Só 4,30 s e 32,51 s, de `measurements.json`. Queda de rede e arquivo trocado mostram os estados, sem tempo total: não há medida deles |
+| Kanit | baixar do repositório de fontes; pacote `@fontsource/kanit` | O pacote, aberto numa pasta temporária: já traz WOFF2 e a licença OFL. Só os arquivos 700 e 800 itálico entram em `site/fonts/`; nada entra no `package.json` |
+| Janela do aplicativo | refazer agora, como a ficha pede; deixar | Fica como está. O pedido desta rodada é a página. A janela em raias, as abas de categoria e a Kanit no aplicativo ficam em aberto, na validação |
+| Histórico com `Co-Authored-By` em dois commits | reescrever; deixar | Deixar. Reescrever pede `push --force`, que está proibido |
