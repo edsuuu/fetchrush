@@ -16,6 +16,7 @@ cargo test -p fetchrush-engine --test chaos --test properties -- --include-ignor
 cargo test -p fetchrush-cli --test kill -- --include-ignored                             # linha de comando
 (cd qa && npm ci && npx playwright install chromium firefox webkit)                  # só na primeira vez
 (cd qa && npx playwright test)                                                       # extensão e site
+node --test qa/shelf.test.ts                                                            # tempos da prateleira, sem navegador
 ```
 
 Quem muda `site/` refaz as imagens com `npm run record`, dentro de `qa/`.
