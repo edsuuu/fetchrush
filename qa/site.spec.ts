@@ -50,15 +50,17 @@ class Visit {
         if (process.env.CI) await this.page.screenshot({ path: join(PHOTOS, `${name}.png`) });
     }
 
-    /** A janela cresce até a altura da página, para a prateleira sair no rodapé e não no meio do texto. */
+    /** A janela cresce até a altura da página, para a prateleira sair no rodapé e não no meio do texto.
+        Os controles do vídeo saem só na foto: o Chromium desenha neles o círculo de carregando. */
     async wholePage(name: string): Promise<void> {
         if (!process.env.CI) return;
         const viewport = this.page.viewportSize()!;
         const height = await this.page.evaluate(() => document.documentElement.scrollHeight);
         await this.page.setViewportSize({ width: viewport.width, height });
-        await this.page.waitForFunction(() => document.querySelector('video')!.networkState === HTMLMediaElement.NETWORK_IDLE, undefined, { timeout: 5_000 })
-            .catch(() => console.warn(`${name}: o vídeo saiu na foto ainda carregando`));
+        const video = this.page.locator('video');
+        await video.evaluate((element: HTMLVideoElement) => { element.controls = false; });
         await this.photo(name);
+        await video.evaluate((element: HTMLVideoElement) => { element.controls = true; });
         await this.page.setViewportSize(viewport);
     }
 
@@ -174,7 +176,14 @@ for (const width of [320, 375, 1440]) {
             const visit = await new Visit(page).open();
             await visit.link('eight').click();
             await expect(visit.download).toHaveAttribute('data-status', 'downloading');
-            await page.getByRole('button', { name: 'Derrubar a rede' }).click();
+            const button = page.getByRole('button', { name: 'Derrubar a rede' });
+            const spare = await button.evaluate((element) => {
+                const text = document.createRange();
+                text.selectNodeContents(element);
+                return (element.clientWidth - text.getBoundingClientRect().width) / 2;
+            });
+            expect(spare, 'o texto encosta na borda do botão').toBeGreaterThanOrEqual(8);
+            await button.click();
             await expect(visit.download.locator('.state')).toHaveText('trecho 5 caiu');
             await expect(visit.download.locator('.segment[data-status=fallen]')).toHaveCount(1);
             if (browserName === 'chromium') await visit.photo(`shelf-${width}-fallen`);
