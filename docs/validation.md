@@ -34,6 +34,13 @@ Branch `work/window-design`: a janela refeita pela ficha, o `remove` com o app a
 | `ci` na `main`, para comparar: [51984842421](https://github.com/edsuuu/fetchrush/actions/runs/51984842421) | `80621b3` | os mesmos | verde |
 | `ci`, execução [51990693885](https://github.com/edsuuu/fetchrush/actions/runs/51990693885), só com o teste novo | `e0a3b32` | `ubuntu-latest` | **vermelha**, como esperado: com a lista rolada até o fim, filtrar fechava a janela (`range start index 6 out of range for slice of length 1`). Defeito desta branch, achado na revisão |
 | `ci`, execução [51991185182](https://github.com/edsuuu/fetchrush/actions/runs/51991185182), com a correção | `269148f` | `ubuntu-latest` e `windows-latest` | verde. `list_that_shrinks_while_scrolled_to_the_end_keeps_rows_in_sight` rola até o fim e filtra em três listas, e depois remove quase tudo |
+| `ci`, execução manual [51994173989](https://github.com/edsuuu/fetchrush/actions/runs/51994173989), com a opção `macos` | `982e515` | `ubuntu-latest` e `macos-latest` | verde nos dois. No macOS, 293 passaram e 3 ignorados |
+| A mesma execução, nas duas tentativas | `982e515` | `windows-latest` | **vermelha**: na primeira caiu `busy_port_becomes_a_warning_and_changing_the_port_fixes_it`, que não achou o botão "Copiar token"; na segunda, outra vez `rule_i1_pauses_at_random_points` e `rule_i5_file_that_changes_while_paused_is_never_patched`. No mesmo commit, a execução [51994181120](https://github.com/edsuuu/fetchrush/actions/runs/51994181120) do PR passou no Windows |
+| `ci`, execuções [51998154180](https://github.com/edsuuu/fetchrush/actions/runs/51998154180) e [51999668937](https://github.com/edsuuu/fetchrush/actions/runs/51999668937), só com os testes novos | `c713269` e `7459c46` | `ubuntu-latest` | **vermelhas**, como esperado: a API devolvia `invalid peer certificate: UnknownIssuer`, e a régua não pedia quadro nenhum com a janela parada |
+| `ci`, execução [52001361191](https://github.com/edsuuu/fetchrush/actions/runs/52001361191), com as correções | `b1347ae` | `ubuntu-latest` e `windows-latest` | Linux verde, 282 passaram e 3 ignorados. Windows **vermelho**, outra vez em `rule_i1` e `rule_i5` |
+| `ci`, execução manual [52003299983](https://github.com/edsuuu/fetchrush/actions/runs/52003299983), com a opção `macos` | `a8174af` | `macos-latest` e `ubuntu-latest` | macOS verde: 297 passaram e 3 ignorados, com as comparações de imagem. Linux **vermelho** em `busy_port_becomes_a_warning_and_changing_the_port_fixes_it` |
+| `ci`, execução [52003289870](https://github.com/edsuuu/fetchrush/actions/runs/52003289870) do PR | `a8174af` | `ubuntu-latest` e `windows-latest` | Linux verde. Windows **vermelho** em `rule_i1` e `rule_i5` |
+| Imagens com o trecho estreito à vista: `ci`, execução [52001371876](https://github.com/edsuuu/fetchrush/actions/runs/52001371876), com a opção `images` | `b1347ae` | `macos-latest` | 22 imagens mudaram, só em volta do trecho estreito (comparação pixel a pixel). A barra foi vista em 760, 1100 e 1440 px antes de entrar no repositório |
 | `page`, execução [51983202893](https://github.com/edsuuu/fetchrush/actions/runs/51983202893), de onde vêm as fotos da página | `d0f3bd8` | `ubuntu-latest` | verde |
 | Imagens, janela real e vídeo: `ci`, execução [51976129708](https://github.com/edsuuu/fetchrush/actions/runs/51976129708), com a opção `images` | `396e045` | `macos-latest` | geradas, baixadas e lidas antes de entrar no repositório |
 
@@ -60,7 +67,8 @@ Em 26/12/2026, depois de `cargo build --release -j 4 --locked` (código 0), com 
 | `download` sem `-o` | gravou na pasta atual |
 | `add` de um `.bin` e um `.zip` sem `-o`, e `serve --no-api --until-done`, com `HOME` numa pasta temporária | `Downloads/example.bin` e `Downloads/Compactados/example.zip` |
 | `remove 1` | código 0 |
-| `serve --port 4751` aberto e, noutro processo, `download` e `remove` | código 3 nos dois: ``erro: o Fetchrush já está aberto nesta pasta de dados; use `fetchrush add <URL>` ou feche a outra instância`` |
+| `serve --port 4751` aberto e, noutro processo, `download` | código 3: ``erro: o Fetchrush já está aberto nesta pasta de dados; use `fetchrush add <URL>` ou feche a outra instância`` |
+| `remove` com o `serve` aberto | naquela rodada, código 3. Desde a branch `work/window-design` ele remove pela API de quem está aberto: `criterion_39_remove_uses_the_api_of_the_folder_holder ... ok`. Não foi repetido à mão |
 | `add` e `list` com o `serve` aberto | entrou; `baixando 40%` |
 | Ctrl-C no `serve` | código 0 |
 | Servidor que cai e volta | de 25/12/2026: seção "Defeito corrigido" |
@@ -211,7 +219,7 @@ macOS ARM64: `cargo test -j 4 --workspace --locked`, código 0, **264 passaram, 
 
 ## Mídias
 
-Todas em `site/media/` e carregadas pela página. Imagens e vídeo foram refeitos em 26/12/2026, na execução 51976129708. Nenhuma tela foi montada em editor de imagem.
+Todas em `site/media/` e carregadas pela página. Imagens e vídeo foram refeitos em 26/12/2026, na execução 51976129708; seis imagens, de novo, na 52001371876. O vídeo e as fotos da página inteira são de antes do último ajuste na barra. Nenhuma tela foi montada em editor de imagem.
 
 | Arquivo | Como saiu |
 |---|---|
@@ -226,8 +234,8 @@ O vídeo foi visto, um quadro a cada 4 s. A Gravação de Tela não está libera
 1. **Falta o teste da janela com o `appassert`.**
 2. **Ninguém abriu a janela no Windows nem no Linux.** Neles a prova é a dos testes automáticos.
 3. **Leitor de tela não foi usado**, nem na janela nova nem na página.
-4. **O motivo de disco sai na língua do sistema.** Só rede e conexão segura foram traduzidos: `disco: ...` ainda traz o texto do sistema.
-5. **Seis testes de tempo caíram no `windows-latest`**, cada um uma vez, em três execuções da branch, e passaram na repetição. Na `main`, a única execução do mesmo dia passou inteira. São `rule_i1`, `rule_i5`, `criterion_11`, dois `criterion_13` e um `criterion_24`. Todos medem ritmo ou apostam corrida com o processo, e o computador do GitHub variou muito: os mesmos 8 testes de `properties` levaram 12,7 s numa execução e 35,4 s em outra.
+4. **Fora da API, ainda há erro na língua do sistema.** Os avisos da janela que não falam de um download (lista que não abre ou não grava, pasta que não abre) e as mensagens do `fetchrush serve` sobre cada download saem com o texto técnico.
+5. **Sete testes caem de vez em quando no `windows-latest`**, e um deles também caiu uma vez no `ubuntu-latest`. Na `main`, a única execução do mesmo dia passou inteira. São `rule_i1` e `rule_i5`, que caíram juntos quatro vezes, `criterion_11`, dois `criterion_13` e um `criterion_24`, uma vez cada, e `busy_port_becomes_a_warning_and_changing_the_port_fixes_it`, uma vez em cada sistema. Os seis primeiros medem ritmo ou apostam corrida com o processo, e o computador do GitHub variou muito: os mesmos 8 testes de `properties` levaram 12,7 s numa execução e 35,4 s em outra. No sétimo, o rodapé avisa que a porta abriu antes de os ajustes fecharem, e o teste aperta "Ajustes" cedo demais. Eles são tratados em outra branch.
 6. **`cargo run -p` compila de novo depois do `cargo build --release`.**
 
 ## Caminhos, segredos, autores e temporários
