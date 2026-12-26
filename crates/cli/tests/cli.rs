@@ -193,9 +193,9 @@ fn criterion_39_with_the_lock_taken_every_command_exits_with_code_3() {
         let end = scene.fetchrush(command);
 
         assert_eq!(end.status.code(), Some(3), "{command:?}");
-        // Um `download` não tem API: `add` e `list` não têm a quem pedir.
+        // Um `download` não tem API: `add`, `list` e `remove` não têm a quem pedir.
         let output = match command[0] {
-            "add" | "list" => "feche a outra instância ou espere ela terminar",
+            "add" | "list" | "remove" => "feche a outra instância ou espere ela terminar",
             _ => "use `fetchrush add <URL>` ou feche a outra instância",
         };
         assert_eq!(

@@ -251,12 +251,13 @@ async fn execute(command: Command) -> Result<ExitCode, Error> {
     }
 }
 
-/// Ninguém espera e ninguém escreve: `add` e `list` pedem a quem está com a pasta.
+/// Ninguém espera e ninguém escreve: `add`, `list` e `remove` pedem a quem está com a pasta.
 async fn when_busy(command: Command, data: &Path) -> Result<ExitCode, Error> {
     match command {
         Command::Add { urls, queue, folder } => remote::add(data, &urls, &queue, folder).await,
         Command::List { json } => remote::list(data, json).await,
-        Command::Download { .. } | Command::Remove { .. } | Command::Serve { .. } => {
+        Command::Remove { id, delete_partial } => remote::remove(data, id, delete_partial).await,
+        Command::Download { .. } | Command::Serve { .. } => {
             let reason = Error::Busy;
             warn(&format!("erro: {reason}; use `fetchrush add <URL>` ou feche a outra instância"));
             Ok(ExitCode::from(BUSY))

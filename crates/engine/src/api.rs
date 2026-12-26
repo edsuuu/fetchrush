@@ -201,6 +201,10 @@ impl Context {
                 let ids = self.add(body).await?;
                 Ok((StatusCode::CREATED, json!({ "ids": ids })))
             }
+            (&Method::DELETE, path) if path.starts_with("/v1/downloads/") => {
+                self.remove(&path["/v1/downloads/".len()..], request.uri().query())?;
+                Ok((StatusCode::OK, json!({})))
+            }
             _ => Err(refusal(StatusCode::NOT_FOUND, "não há nada neste caminho")),
         }
     }
@@ -246,6 +250,24 @@ impl Context {
         self.service.add(new_downloads.collect()).map_err(|error| {
             let status = match error {
                 Error::Address(_) | Error::Refused(_) => StatusCode::BAD_REQUEST,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (status, error.to_string())
+        })
+    }
+
+    /// Tira da lista de quem está no ar, que é quem para o download e solta os arquivos dele.
+    fn remove(&self, id: &str, query: Option<&str>) -> Result<(), Refusal> {
+        let id = id.parse().map_err(|_| refusal(StatusCode::BAD_REQUEST, "o id é um número"))?;
+        let delete_partial = match query {
+            None => false,
+            Some("delete_partial=true") => true,
+            // Um nome escrito errado viraria um parcial que a pessoa pediu para apagar e ficou.
+            Some(_) => return Err(refusal(StatusCode::BAD_REQUEST, "a única opção é `delete_partial=true`")),
+        };
+        self.service.remove(id, delete_partial).map_err(|error| {
+            let status = match error {
+                Error::Refused(_) => StatusCode::NOT_FOUND,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             };
             (status, error.to_string())

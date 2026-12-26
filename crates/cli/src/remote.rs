@@ -1,4 +1,4 @@
-//! `add` e `list` quando outra instância segura a pasta de dados: pela API dela.
+//! `add`, `list` e `remove` quando outra instância segura a pasta de dados: pela API dela.
 
 use std::io;
 use std::path::{Path, PathBuf, absolute};
@@ -20,7 +20,7 @@ pub async fn add(data: &Path, urls: &[Url], queue: &str, folder: Option<PathBuf>
     let folder = folder.transpose().map_err(|_| Error::Refused("o nome da pasta não é texto válido".to_owned()))?;
     let addresses: Vec<&str> = urls.iter().map(Url::as_str).collect();
     let body = json!({ "urls": addresses, "queue": queue, "folder": folder });
-    let response = ask(data, Method::POST, Some(body)).await?;
+    let response = ask(data, Method::POST, "/v1/downloads", Some(body)).await?;
     let ids: Vec<u64> = serde_json::from_value(response["ids"].clone()).map_err(io::Error::from)?;
     for (id, url) in ids.into_iter().zip(urls) {
         crate::write(&format!("{id}  {url}"));
@@ -29,18 +29,24 @@ pub async fn add(data: &Path, urls: &[Url], queue: &str, folder: Option<PathBuf>
 }
 
 pub async fn list(data: &Path, as_json: bool) -> Result<ExitCode, Error> {
-    let response = ask(data, Method::GET, None).await?;
+    let response = ask(data, Method::GET, "/v1/downloads", None).await?;
     let downloads: Vec<Download> = serde_json::from_value(response).map_err(io::Error::from)?;
     crate::show_list(&downloads, as_json)
 }
 
+pub async fn remove(data: &Path, id: u64, delete_partial: bool) -> Result<ExitCode, Error> {
+    let option = if delete_partial { "?delete_partial=true" } else { "" };
+    ask(data, Method::DELETE, &format!("/v1/downloads/{id}{option}"), None).await?;
+    Ok(ExitCode::SUCCESS)
+}
+
 /// `Error::Busy` quando não há API que responda por esta pasta: a pasta só está ocupada.
-async fn ask(data: &Path, method: Method, body: Option<Value>) -> Result<Value, Error> {
+async fn ask(data: &Path, method: Method, path: &str, body: Option<Value>) -> Result<Value, Error> {
     let (port, token) = api::access(data).ok_or(Error::Busy)?;
     // O token não passa por proxy nem segue para outro endereço.
     let client = Client::builder().no_proxy().redirect(redirect::Policy::none()).timeout(DEADLINE).build();
     let client = client.map_err(|error| Error::Network(error.to_string()))?;
-    let request = client.request(method, format!("http://127.0.0.1:{port}/v1/downloads")).bearer_auth(token);
+    let request = client.request(method, format!("http://127.0.0.1:{port}{path}")).bearer_auth(token);
     let request = match body {
         Some(body) => request.json(&body),
         None => request,

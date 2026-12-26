@@ -317,3 +317,20 @@ async fn criterion_29b_login_page_from_the_context_menu_ends_in_error_without_fi
     assert!(!Path::new(&fixture.scene.destination().join("report.zip")).exists());
     assert_eq!(fixture.scene.files(), Vec::<String>::new());
 }
+
+#[tokio::test]
+async fn remove_takes_out_of_the_list_and_refuses_what_it_does_not_understand() {
+    let fixture = Fixture::new().await;
+    publish("/remove/a.bin", KIB, |_| {});
+    assert_eq!(fixture.add(json!({ "url": SERVER.url("/remove/a.bin") })).await.0, 201);
+    let remove = async |path: &str| respond(fixture.ask(Method::DELETE, &format!("/v1/downloads/{path}"))).await;
+
+    for (path, expected) in [("9", 404), ("x", 400), ("", 400), ("1?delete_partal=true", 400), ("1?", 400)] {
+        assert_eq!(remove(path).await.0, expected, "{path}");
+    }
+    assert_eq!(respond(fixture.without_token(Method::DELETE, "/v1/downloads/1")).await.0, 401);
+    assert_eq!(fixture.downloads().len(), 1);
+
+    assert_eq!(remove("1").await.0, 200);
+    assert_eq!(fixture.downloads(), []);
+}
