@@ -85,8 +85,8 @@ pub fn tab(ui: &mut Ui, tokens: &Tokens, data: &Tab) -> Response {
     const LARGEST_TEXT: f32 = 200.0;
     let &Tab { icon, text, count, chosen, width } = data;
     // Na janela estreita as seis abas de fábrica ainda cabem em uma linha.
-    let side = if ui.ctx().content_rect().width() < 900.0 { 10.0 } else { 14.0 };
-    let (height, margin, text_start) = if icon.is_some() { (HEIGHT, 8.0, 30.0) } else { (40.0, side, side) };
+    let (side, side_with_icon) = if ui.ctx().content_rect().width() < 900.0 { (10.0, 5.0) } else { (14.0, 8.0) };
+    let (height, margin, text_start) = if icon.is_some() { (HEIGHT, side_with_icon, 30.0) } else { (40.0, side, side) };
     let (font, number) = match icon {
         Some(_) if chosen => (theme::emphasis(), theme::number(14.0)),
         Some(_) => (theme::body(), theme::number(14.0)),

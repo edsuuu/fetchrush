@@ -483,7 +483,7 @@ impl Screen {
     fn refine(&mut self, ui: &mut Ui, tokens: &Tokens) {
         ui.horizontal(|ui| {
             // Sem espaço, os estados quebram em duas linhas e a ordem vira só o ícone.
-            let room = Vec2::new(ui.available_width() - HEIGHT - 8.0, HEIGHT);
+            let room = Vec2::new(ui.available_width() - HEIGHT, HEIGHT);
             ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
                 ui.spacing_mut().item_spacing.x = if room.x < 640.0 { 0.0 } else { 8.0 };
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {

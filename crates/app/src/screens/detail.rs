@@ -177,6 +177,8 @@ fn connections(ui: &mut Ui, tokens: &Tokens, download: &Download, pace: Option<&
     }
     ui.label(RichText::new(summary).font(theme::caption()).color(tokens.soft_text));
     ui.spacing_mut().item_spacing.y = 0.0;
+    // Sem isto cada linha teria a altura de um botão.
+    ui.spacing_mut().interact_size.y = CONNECTION;
     let columns = if ui.available_width() >= TWO_COLUMNS { 2 } else { 1 };
     let scrollable = ScrollArea::vertical().id_salt(("connections", download.id)).auto_shrink([false, true]);
     // Em ordem de leitura: o 2 fica ao lado do 1.
