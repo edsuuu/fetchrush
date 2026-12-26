@@ -36,13 +36,28 @@ export class PageAudit {
             });
     };
 
-    static smallTargets = (): string[] => [...document.querySelectorAll('a[href], button, input, summary, video')]
-        .filter((element) => element.checkVisibility() && !element.closest('p'))
-        .flatMap((element) => {
-            const { width, height } = element.getBoundingClientRect();
-            const name = element.textContent!.trim().slice(0, 40) || element.tagName;
-            return Math.min(width, height) < 24 ? [`${name}: ${width.toFixed(1)} x ${height.toFixed(1)}`] : [];
+    static smallTargets = (): string[] => {
+        const targets = [...document.querySelectorAll('a[href], button, input, summary, video')]
+            .filter((element) => element.checkVisibility())
+            .map((element) => ({
+                name: element.textContent!.trim().slice(0, 40) || element.tagName,
+                fixed: Boolean(element.closest('.shelf')),
+                boxes: [...element.getClientRects()],
+            }));
+        const small = targets.flatMap(({ name, boxes }) => {
+            const width = Math.max(...boxes.map((box) => box.width));
+            const height = Math.min(...boxes.map((box) => box.height));
+            return Math.min(width, height) < 44 ? [`${name}: ${width.toFixed(1)} x ${height.toFixed(1)}`] : [];
         });
+        const overlapping = targets.flatMap((target, index) => targets.slice(index + 1)
+            .filter((other) => other.fixed === target.fixed && target.boxes.some((box) => other.boxes.some((otherBox) => {
+                const width = Math.min(box.right, otherBox.right) - Math.max(box.left, otherBox.left);
+                const height = Math.min(box.bottom, otherBox.bottom) - Math.max(box.top, otherBox.top);
+                return width > 1 && height > 1;
+            })))
+            .map((other) => `alvo por cima de outro: ${target.name} e ${other.name}`));
+        return [...small, ...overlapping];
+    };
 
     static brokenText = (oneLine: string): string[] => {
         const linesOf = (node: Node) => {
@@ -65,9 +80,10 @@ export class PageAudit {
         }
         const overlapping = texts.flatMap(({ node, box }, index) => texts.slice(index + 1)
             .filter(({ node: other, box: otherBox }) => {
+                const layers = [node, other].map((text) => text.parentElement!.closest('.shelf'));
                 const width = Math.min(box.right, otherBox.right) - Math.max(box.left, otherBox.left);
                 const height = Math.min(box.bottom, otherBox.bottom) - Math.max(box.top, otherBox.top);
-                return other !== node && width > 1 && height > 0.4 * Math.min(box.height, otherBox.height);
+                return other !== node && layers[0] === layers[1] && width > 1 && height > 0.4 * Math.min(box.height, otherBox.height);
             })
             .map(({ node: other }) => `um por cima do outro: ${node.data.trim().slice(0, 30)} e ${other.data.trim().slice(0, 30)}`));
         return [...wrapped, ...overlapping];
