@@ -289,7 +289,7 @@ Tomadas no planejamento, sem aprovação humana. O que falta: provar o Ctrl-C no
 | Decisão | Opções | Escolha e motivo |
 |---|---|---|
 | Como rodar o CI sem tocar na `main` | `workflow_dispatch`; abrir PR; gatilho de `push` na branch | `push` em `work/english`. O CI nunca rodou (nenhuma execução no GitHub), a `main` não tem `workflow_dispatch` e PR está proibido. O `push` usa o arquivo da própria branch. O nome da branch sai do gatilho quando ela for juntada |
-| Minutos do repositório privado | um workflow só; dois, por caminho | Dois. `ci.yml` (Rust e extensão, Linux e Windows) ignora mudança só em `site/`, `docs/` e `*.md`; `page.yml` (página nos três navegadores) roda só com `site/` ou `qa/`. O minuto de Windows conta em dobro, e a página vai mudar várias vezes |
+| Minutos do CI | um workflow só; dois, por caminho | Dois. `ci.yml` (Rust e extensão, Linux e Windows) ignora mudança só em `site/`, `docs/` e `*.md`; `page.yml` (página nos três navegadores) roda só com `site/` ou `qa/`. O Windows é o mais demorado, e a página vai mudar várias vezes |
 | Ctrl-C do teste no Windows | PowerShell chamando a API do console; `windows-sys` com `unsafe` no teste; mudar o produto para aceitar outro sinal | PowerShell, como já está em `crates/cli/tests/interrupter/`. Se em três execuções do CI ele não entregar o sinal, entra `windows-sys` só em `dev-dependencies` da CLI. O produto não muda: `tokio::signal::ctrl_c` já é o caminho do Windows |
 | Texto de 20 px em coluna de 62 caracteres, como a ficha pede, contra "sem coluna estreita nem texto miúdo" | seguir a ficha ao pé da letra; largura cheia; a letra cresce com a tela | A letra cresce: 20 px é o piso (celular) e chega a 28 px em 1440 e 32 px em 1920, mantendo os 62 caracteres. A coluna passa a ocupar cerca de dois terços da tela, e mídia e prateleira vão na largura toda. A ficha fica fora desta pasta: a diferença está escrita aqui |
 | Os links da página gravam arquivo no disco de quem visita? | gerar e salvar 32 MiB de verdade; só mostrar na prateleira | Só mostrar. Nada é salvo nem pedido à rede, e a página diz isso. Salvar 32 MiB sem pedir é falta de educação e exigiria teste de download nos três navegadores |
@@ -370,18 +370,18 @@ O que mudou entre o plano e a execução:
 | Plano | O que aconteceu |
 |---|---|
 | Até três execuções do `ci` para o Ctrl-C no Windows, com `windows-sys` de reserva | Passou na primeira. `windows-sys` não entrou |
-| Página fechada com o `page` verde na ponta | Não fechou. O GitHub deixou de iniciar os jobs da conta por pagamento ou limite de gastos, e o último commit da página (`1a78b06`) nunca rodou num navegador. O último verde é `fb2fd12` |
-| Imagens novas da página em `docs/evidence/design/` | As antigas foram apagadas, e as novas esperam o `page` verde. As fotos que existem mostram o nome antigo do projeto na imagem da janela, ou são de uma versão que já mudou |
+| Página fechada com o `page` verde na ponta | Fechou em 26/12/2026, em `e842660`, depois de mais um conserto em 320 px |
+| Imagens novas da página em `docs/evidence/design/` | Entraram as nove da execução 51907940311 |
 | Dois commits com `Co-Authored-By` deixados no histórico | Já não estavam lá: o histórico foi reescrito em 24/12/2026, antes do primeiro envio. Nada a fazer |
 | Links da página conforme a ficha | Entrou um quinto, o do servidor que entrega menos (etapa 3) |
 
 | Decisão | Motivo |
 |---|---|
-| O critério 32 está como "não testado" na versão atual, e não como "passou" | O conserto de 320 px foi feito por conta de largura. Só o navegador prova |
-| Nenhum navegador foi aberto no Mac para contornar o bloqueio | Está proibido neste computador. A prova espera o GitHub voltar |
+| Em 320 px a margem interna dos comandos é de 16 px, e não 20 | Cabem as 20 letras de `cargo run --release` com o espaço do fim, que o Chromium e o WebKit contam na largura. A letra de 20 px e o teste não mudaram |
+| Nenhum navegador foi aberto no Mac | Está proibido neste computador. A prova é a do `page` |
 | As nove fotos da página antiga saíram do repositório antes de haver novas | Mostravam o nome antigo e o desenho recusado. Prova errada é pior que prova que falta |
-| O botão da prateleira tem 11,5rem abaixo de 1000 px, e um teste exige 8 px livres de cada lado do texto | Com 10,5rem o texto encostava na borda. Pela conta, com a letra larga do Ubuntu do CI sobram cerca de 9 px, e em 320 px cada trecho fica com cerca de 20 px. Falta ver no navegador |
+| O botão da prateleira tem 11,5rem abaixo de 1000 px, e um teste exige 8 px livres de cada lado do texto | Com 10,5rem o texto encostava na borda. Conferido no `page`, nos três navegadores |
 | Na foto da página inteira o vídeo sai sem os controles | O Chromium desenha neles o círculo de carregando, que não faz parte da página. Na página eles continuam |
-| O critério 30 passa com o macOS provado só localmente | O minuto de macOS custa dez vezes mais; o `workflow_dispatch` com a opção só funciona depois que o arquivo estiver na `main` |
+| O critério 30 passa com o macOS provado só localmente | No CI ele só entra em execução manual, com a opção ligada, e ela não foi disparada |
 | A pasta padrão de `add` e de `download` continua diferente, e o README diz | É regra do produto: `download` age como `curl`, na pasta em que a pessoa está; `add` entrega à fila, que não tem pasta atual |
 | O `CONTRIBUTING.md` deixou de pedir os três navegadores antes do PR | O `page` já roda no PR e guarda as fotos. O comando local continua lá, como opção |

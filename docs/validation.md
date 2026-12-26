@@ -5,16 +5,15 @@ Rodada de 26/12/2026, que fecha a branch `work/english`. Tudo em `127.0.0.1`, co
 | De onde vem a prova | Commit | Sistema | Resultado |
 |---|---|---|---|
 | `ci`, execução [51885570909](https://github.com/edsuuu/fetchrush/actions/runs/51885570909) | `732272f` | `ubuntu-latest` e `windows-latest` | verde |
+| `ci`, execução [51907939162](https://github.com/edsuuu/fetchrush/actions/runs/51907939162) | `e842660` | o mesmo | verde |
 | Suíte inteira no Mac, 25/12/2026 | `732272f` | macOS ARM64 (27.2), Rust 1.97.1 | 264 passaram, 0 falharam |
 | README seguido à mão, 26/12/2026 | `65c1a85` | macOS ARM64 | seção "Seguindo o README" |
-| `page`, execução [51892787270](https://github.com/edsuuu/fetchrush/actions/runs/51892787270) | `fb2fd12` | `ubuntu-latest`; Chromium, Firefox e WebKit | verde |
-| `page`, execução [51893889077](https://github.com/edsuuu/fetchrush/actions/runs/51893889077) | `d87912c` | o mesmo | **vermelha**: 126 passaram, 18 falharam, todos em 320 px |
-| `page`, execução [51897798355](https://github.com/edsuuu/fetchrush/actions/runs/51897798355) | `65c1a85` | nenhum | **não começou**: o GitHub recusou o job por pagamento ou limite de gastos da conta. Repetida em 26/12/2026, a mesma recusa |
-| `page`, execução [51904818939](https://github.com/edsuuu/fetchrush/actions/runs/51904818939) | `2838309` | nenhum | **não começou**: a mesma recusa |
+| `page`, execução [51904818939](https://github.com/edsuuu/fetchrush/actions/runs/51904818939) | `2838309` | `ubuntu-latest`; Chromium, Firefox e WebKit | **vermelha**: 136 passaram, 8 falharam, todos em 320 px |
+| `page`, execução [51907940311](https://github.com/edsuuu/fetchrush/actions/runs/51907940311) | `e842660` | o mesmo | verde |
 
-De `732272f` para cá não mudou nada em `crates/`, `extension/` nem nos testes da extensão, então o `ci` verde vale para o código da ponta. A página mudou depois do último `page` verde: a versão atual não está provada.
+Depois de `e842660` só mudaram documentos, fotos e o gatilho dos dois workflows. `ci` e `page` passaram nesse mesmo commit.
 
-**Resultado dos 40 critérios:** 39 passou, 0 falhou, 1 não testado (o 32, a página na versão atual).
+**Resultado dos 40 critérios:** 40 passou, 0 falhou. No 30, o macOS foi testado só no computador, não no CI.
 
 **Falta uma regra do programa:** o teste da janela com o `appassert` (seção "Regras do programa").
 
@@ -26,7 +25,7 @@ Em 26/12/2026, depois de `cargo build --release -j 4 --locked` (código 0), com 
 
 | Passo | Resultado |
 |---|---|
-| `git clone https://github.com/edsuuu/fetchrush` | não testado: o repositório é privado |
+| `git clone https://github.com/edsuuu/fetchrush` | código 0, sem senha, em 26/12/2026 |
 | `fetchrush-faults --size 64 --rate 1024` | mostrou o endereço em `127.0.0.1:4759` e o SHA-256 `fad3a28c49030ede8d0614b2b6d7b670cc38bcdb5ba779d3ce1a56f278abc8f3` |
 | `fetchrush download ... -o downloads`, com Ctrl-C aos 4 s | `erro: pausado; rode o mesmo comando para continuar`, código 130, só `example.bin.fetchrush` na pasta, `pausado 42%` na lista |
 | o mesmo comando de novo | continuou e terminou, código 0 |
@@ -79,9 +78,9 @@ Os nomes e a marca `ok` vêm da saída dos comandos. Onde o comando é `cargo te
 | 27 | HTTPS com `--ca` | **passou** | `cargo test --workspace` | `criterion_27_https_with_a_test_authority ... ok`; `criterion_27_unknown_certificate_is_refused_without_retrying ... ok` |
 | 28 | endereços e redirecionamentos recusados | **passou** | `cargo test --workspace` | `criterion_28_redirect_from_https_to_http_is_refused ... ok`; `criterion_28_ten_redirects_pass_and_eleven_do_not ... ok`; `criterion_28_redirect_to_password_or_other_scheme_never_reaches_the_journal ... ok` |
 | 29 | página no lugar do arquivo (a, b) | **passou** | `cargo test --workspace` | `criterion_29a_size_different_from_the_browser_ends_in_error_without_file ... ok`; `criterion_29b_page_instead_of_the_file ... ok`; `criterion_29b_login_page_from_the_context_menu_ends_in_error_without_file ... ok` |
-| 30 | suíte no macOS, check no Windows e CI | **passou**, menos o macOS no CI | `cargo test --workspace`, `cargo check --workspace --no-default-features --target x86_64-pc-windows-msvc` e o `ci` | macOS ARM64, 25/12/2026: 264 passaram, 0 falharam, 3 ignorados. O check do Windows saiu com código 0, em 25/12/2026. `ci` 51885570909 verde em `ubuntu-latest` e em `windows-latest`, com 250 passaram, 0 falharam e 3 ignorados em cada um (as 14 comparações de imagem só existem no macOS). `fetchrush.exe` e `fetchrush-app.exe` saíram no artefato `fetchrush-Windows`. O macOS no CI não rodou: o minuto custa dez vezes mais, e ele só entra em execução manual |
+| 30 | suíte no macOS, check no Windows e CI | **passou**, menos o macOS no CI | `cargo test --workspace`, `cargo check --workspace --no-default-features --target x86_64-pc-windows-msvc` e o `ci` | macOS ARM64, 25/12/2026: 264 passaram, 0 falharam, 3 ignorados. O check do Windows saiu com código 0, em 25/12/2026. `ci` 51885570909 verde em `ubuntu-latest` e em `windows-latest`, com 250 passaram, 0 falharam e 3 ignorados em cada um (as 14 comparações de imagem só existem no macOS). `fetchrush.exe` e `fetchrush-app.exe` saíram no artefato `fetchrush-Windows`. O macOS no CI não rodou: ele só entra em execução manual, com a opção ligada |
 | 31 | seguir o README do zero | **passou** | seção "Seguindo o README", acima | SHA igual. Quem seguiu foi um agente, não uma pessoa, com o código da pasta do projeto no lugar do `git clone` |
-| 32 | página sem build, produto na primeira dobra, 375, 768 e 1440 px | **não testado** na versão atual | `npx playwright test --project chromium --project firefox --project webkit`, no `page`, e leitura das fotos | A página refeita passou inteira em `fb2fd12` (51892787270): `132 passed`, `6 skipped`. Depois a letra cresceu, e em `d87912c` (51893889077) saiu `126 passed`, `18 failed`, `6 skipped`: 375, 768 e 1440 px passaram, e em 320 px o nome do arquivo quebrava em duas linhas na prateleira (`quebrou em duas linhas: teste-32mib.bin`). As fotos de 375 a 1920 px dessa execução foram lidas: a prateleira com o download medido está na primeira dobra. O conserto (`1a78b06`) e o respiro do botão (`ee69a71`) nunca rodaram num navegador, porque o GitHub não iniciou o job |
+| 32 | página sem build, produto na primeira dobra, 375, 768 e 1440 px | **passou** | `npx playwright test --project chromium --project firefox --project webkit`, no `page`, e leitura das fotos | Execução 51907940311, sobre `e842660`: `144 passed`, `6 skipped`, nenhuma falha. Chromium 50; Firefox 47 e WebKit 47, com 3 pulados em cada (dois de teclado e o das medidas, que só rodam no Chromium). As fotos do Chromium foram lidas em 320, 375, 768 e 1440 px, nos dois temas, e a prateleira caída, retomando, recomeçada, com erro e com dois downloads em 320, 375 e 1440 px, num tema por largura: a prateleira com o download medido está na primeira dobra, nenhum texto cortado e nenhum nome em duas linhas. A execução anterior (51904818939) falhou em 320 px no Chromium e no WebKit: `comando passa do bloco`. Pela conta, o espaço no fim de `cargo run --release` passava 0,8 px da margem interna, e ela foi de 20 para 16 px nessa largura |
 | 33 | licença, NOTICE, arquivos da comunidade | **passou** | `test -s` em cada arquivo, 26/12/2026 | `LICENSE` (Apache 2.0), `NOTICE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, dois modelos de issue, modelo de PR e `docs/first-tasks.md` (7 tarefas) |
 | 34 | tamanhos de borda e sem tamanho (a a d) | **passou** | `cargo test --workspace` | `criterion_34a_edge_sizes ... ok`; `criterion_34b_whole_chunked_completes_without_total ... ok`; `criterion_34c_cut_chunked_never_completes_with_the_piece ... ok`; `criterion_34d_body_that_ends_by_closing_completes_with_a_warning ... ok` |
 | 35 | redirecionador com dois espelhos | **passou** | `cargo test --workspace` | `criterion_35_segments_stay_on_the_probed_mirror_even_after_resuming ... ok`; `criterion_35_after_a_kill_asks_the_saved_mirror_directly ... ok` |
@@ -97,8 +96,8 @@ Valem mais que o plano e não estão nos 40 critérios.
 
 | Regra | Marca | O que foi visto |
 |---|---|---|
-| Página no Playwright em Chromium, Firefox e WebKit, a 320, 375, 768, 1024, 1440 e 1920 px, nos dois temas, com e sem movimento reduzido, no repositório | **não testado** na versão atual | o teste está em `qa/site.spec.ts`. Última verde: 51892787270, sobre `fb2fd12`, `132 passed`, `6 skipped` (dois casos de teclado e o das medidas, que só rodam no Chromium). Ver o critério 32 |
-| A mesma suíte no CI | **passou** para o código; **não testado** para a página atual | `ci` 51885570909 verde em `ubuntu-latest` e `windows-latest`; `page` 51897798355 e 51904818939 não começaram |
+| Página no Playwright em Chromium, Firefox e WebKit, a 320, 375, 768, 1024, 1440 e 1920 px, nos dois temas, com e sem movimento reduzido, no repositório | **passou** | `qa/site.spec.ts`, na execução 51907940311. Ver o critério 32 |
+| A mesma suíte no CI | **passou** | `ci` 51907939162, em `ubuntu-latest` e `windows-latest`, e `page` 51907940311, os dois sobre `e842660` |
 | Janela testada com o `appassert`, em vários tamanhos e nos dois temas | **não testado** | não há teste no repositório. O `appassert` pede a tela desbloqueada. As telas são cobertas pelo `egui_kittest`, em 760, 1100 e 1440 px, nos dois temas, e a janela real pelas imagens do `--print` |
 | Código em inglês | **passou** | ver "Nomes em inglês" |
 | Uma linguagem por projeto | **passou** | Rust; TypeScript só nos testes do Playwright; HTML, CSS e JavaScript só no que o navegador roda (`site/` e `extension/`). `git ls-files` não lista `.py`, `.sh`, `.swift` nem `.mjs` |
@@ -182,7 +181,7 @@ macOS ARM64: `cargo test -j 4 --workspace --locked`, código 0, **264 passaram, 
 | `cargo xtask rules`, no macOS em 24/12/2026 | 15 retiradas das regras I1 a I9, as 15 pegas por um teste. Resultado em `docs/evidence/rules.json` |
 | `cargo test -p fetchrush-engine --test chaos --test properties -- --include-ignored` | `ci` 51885570909, em cada sistema: `chaos` com `1 passed; 0 failed` e `properties` com `8 passed; 0 failed` |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` e `cargo fmt --check` | código 0 no macOS em 25/12/2026 e nos dois sistemas do `ci` 51885570909 |
-| `node --test qa/shelf.test.ts` | 5 passaram, 0 falharam, na execução 51893889077 |
+| `node --test qa/shelf.test.ts` | 5 passaram, 0 falharam, na execução 51907940311 |
 
 ## Mídias
 
@@ -198,18 +197,16 @@ O vídeo foi visto, um quadro a cada 4 s. A Gravação de Tela não está libera
 
 ## Continuam abertos
 
-1. **A página atual não passou no `page`.** Com o GitHub liberado: `gh run rerun 51904818939 -R edsuuu/fetchrush`, conferir os três navegadores, ler as fotos de 320, 375 e 768 px (dobra, prateleira e botão "Derrubar a rede") e o vídeo nas fotos `-full`, e pôr o resultado no critério 32.
-2. **Não há foto da página em `docs/evidence/design/`.** As nove que estavam lá eram da página antiga e foram apagadas em 26/12/2026. As novas saem do artefato `page-photos` da primeira execução verde, com os nomes que o `CONTRIBUTING.md` diz. As de 51893889077 não servem: a imagem da janela nelas ainda traz o nome antigo do projeto.
-3. **A janela do aplicativo não foi refeita pela ficha do programa.** Faltam as raias de 56 px, as abas de categoria, a régua de fila e agenda e a Kanit nos números.
-4. **Falta o teste da janela com o `appassert`.**
-5. **Ninguém abriu a janela no Windows nem no Linux.** Neles a prova é a dos testes automáticos.
-6. **Leitor de tela não foi usado**, nem na janela nem na página.
-7. **`remove` com o Fetchrush aberto sai com código 3 e manda usar `add`.** Falta a remoção pela API. Está nas primeiras tarefas.
-8. **O motivo da rede sai com texto do sistema em inglês.** Obtido: `não foi possível falar com o servidor: Connection refused (os error 61)`.
-9. **No tema claro da janela, o que falta baixar fica quase preto** (`#141414`) e chama mais que o laranja. O contraste passa.
-10. **`cargo run -p` compila de novo depois do `cargo build --release`.**
-11. **O teste de ordenação do repositório só clica "Nome".**
-12. **`work/english` está no gatilho do `ci.yml` e do `page.yml`.** Tirar quando a branch for juntada.
+1. **A janela do aplicativo não foi refeita pela ficha do programa.** Faltam as raias de 56 px, as abas de categoria, a régua de fila e agenda e a Kanit nos números.
+2. **Falta o teste da janela com o `appassert`.**
+3. **Ninguém abriu a janela no Windows nem no Linux.** Neles a prova é a dos testes automáticos.
+4. **Leitor de tela não foi usado**, nem na janela nem na página.
+5. **`remove` com o Fetchrush aberto sai com código 3 e manda usar `add`.** Falta a remoção pela API. Está nas primeiras tarefas.
+6. **O motivo da rede sai com texto do sistema em inglês.** Obtido: `não foi possível falar com o servidor: Connection refused (os error 61)`.
+7. **No tema claro da janela, o que falta baixar fica quase preto** (`#141414`) e chama mais que o laranja. O contraste passa.
+8. **`cargo run -p` compila de novo depois do `cargo build --release`.**
+9. **O teste de ordenação do repositório só clica "Nome".**
+10. **`work/english` está no gatilho do `ci.yml` e do `page.yml`.** Tirar quando a branch for juntada.
 
 ## Caminhos, segredos, autores e temporários
 
@@ -227,10 +224,9 @@ Rodado em 26/12/2026, na raiz do repositório.
 
 ## Depende do dono
 
-1. Resolver o pagamento ou o limite de gastos do GitHub (Settings, "Billing & plans"). Sem isso nenhum workflow roda.
-2. Abrir o repositório, ligar o Pages e o "Report a vulnerability".
-3. Carregar a extensão no navegador dele.
-4. VoiceOver e NVDA, e abrir a janela no Windows e no Linux.
-5. Desbloquear a tela do Mac e liberar a Gravação de Tela para o terminal, para o teste com o `appassert`.
-6. Baixar de um site real.
-7. Assinar e notarizar os binários.
+1. Ligar o Pages e o "Report a vulnerability".
+2. Carregar a extensão no navegador dele.
+3. VoiceOver e NVDA, e abrir a janela no Windows e no Linux.
+4. Desbloquear a tela do Mac e liberar a Gravação de Tela para o terminal, para o teste com o `appassert`.
+5. Baixar de um site real.
+6. Assinar e notarizar os binários.
