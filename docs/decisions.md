@@ -409,6 +409,7 @@ O que ficou decidido:
 | Erro e aviso sem cor própria: ícone, texto forte e hachura | A ficha tem seis cores, e vermelho sobre laranja não passa no contraste |
 | O texto continua em IBM Plex Sans | O egui precisa de uma fonte embutida, e com a do sistema a imagem conferida mudaria de um computador para outro |
 | Kanit convertida dos WOFF2 que já estavam em `site/fonts/` | Nada foi baixado. Somas em `assets/README.md` |
+| Na janela o algarismo da Kanit fica na largura dele, ao contrário da página | Em casa de largura fixa, `0:11` saía `0:1 1` e parecia erro de digitação. O número é alinhado à direita e muda uma vez por segundo |
 | O menu "Ordem" mantém as sete ordens da tabela | A ficha tira o cabeçalho, e o critério 20 pede ordenar por qualquer coluna |
 | Trocar de aba solta o estado e a fila | Aba nova que abre vazia por causa de um filtro esquecido parece defeito |
 | Abaixo de 640 px de lista a barra ocupa um terço | Com metade, sobravam sete letras do nome |

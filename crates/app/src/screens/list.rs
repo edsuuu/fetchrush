@@ -358,11 +358,7 @@ pub fn row(ui: &mut Ui, tokens: &Tokens, splits: &mut Splits, area: Rect, data: 
         let corner = pos2(right - galley.size().x, y - galley.size().y / 2.0);
         ui.painter().galley(corner, galley, color);
     };
-    let large = if matches!(download.status, Status::Downloading) {
-        components::clock(ui, &large, theme::number(26.0), tokens.text)
-    } else {
-        ui.painter().layout_no_wrap(large, theme::number(26.0), tokens.text)
-    };
+    let large = ui.painter().layout_no_wrap(large, theme::number(26.0), tokens.text);
     number(area.top() + 21.0, large, tokens.text);
     let small = ui.painter().layout_no_wrap(small, theme::number(14.0), tokens.soft_text);
     number(area.top() + 43.0, small, tokens.soft_text);

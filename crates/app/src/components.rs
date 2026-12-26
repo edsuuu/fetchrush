@@ -3,10 +3,9 @@
 use std::sync::Arc;
 
 use eframe::egui::accesskit::{Live, Role};
-use eframe::egui::text::LayoutJob;
 use eframe::egui::{
     Align2, Color32, FontId, Frame, Galley, Id, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind,
-    TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
+    TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
 };
 
 use crate::icons;
@@ -119,23 +118,6 @@ pub fn tab(ui: &mut Ui, tokens: &Tokens, data: &Tab) -> Response {
     centered_text(ui, area.left() + text_start, area, label, foreground);
     focus_ring(ui, &response, area, foreground);
     if truncated { response.on_hover_text(text) } else { response }
-}
-
-/// A Kanit não tem algarismo tabular: no relógio cada um ocupa a largura do mais largo, para ele não
-/// dançar a cada segundo.
-pub fn clock(ui: &Ui, text: &str, font: FontId, color: Color32) -> Arc<Galley> {
-    ui.fonts_mut(|fonts| {
-        let widest = ('0'..='9').map(|digit| fonts.glyph_width(&font, digit)).fold(0.0, f32::max);
-        let format = TextFormat::simple(font.clone(), color);
-        let mut job = LayoutJob::default();
-        let mut left_over = 0.0;
-        for letter in text.chars() {
-            let side = if letter.is_ascii_digit() { (widest - fonts.glyph_width(&font, letter)) / 2.0 } else { 0.0 };
-            job.append(&letter.to_string(), left_over + side, format.clone());
-            left_over = side;
-        }
-        fonts.layout_job(job)
-    })
 }
 
 /// Campo de formulário. `name` é o que o leitor de tela diz; `hint` aparece enquanto está vazio.

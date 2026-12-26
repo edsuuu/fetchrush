@@ -257,7 +257,7 @@ Sem canto redondo, sombra nem degradê. Borda de 2 px.
 
 Um teste em `crates/app/src/theme.rs` calcula o contraste de cada par e falha abaixo de 4,5:1 (3:1 para a barra e o anel de foco). Não há verde nem vermelho: erro e aviso usam ícone, texto forte e hachura.
 
-- **Abas, títulos, tempos e números:** Kanit 700 e 800 itálico (OFL-1.1), a mesma da página. Ela não tem algarismo de largura fixa: no relógio, cada um ocupa a largura do mais largo.
+- **Abas, títulos, tempos e números:** Kanit 700 e 800 itálico (OFL-1.1), a mesma da página.
 - **Texto, nomes de arquivo e endereços:** IBM Plex Sans 400 e 600 (OFL-1.1), na grafia real: `Dados-v2.csv` e `dados-V2.csv` são arquivos diferentes e precisam aparecer diferentes.
 - O egui lê TTF e OTF, não WOFF2: o app embute TTF, com origem, SHA-256 e licença em `assets/`. A página usa os WOFF2 de `@fontsource/kanit` 6.0.0, em `site/fonts/`; o texto dela é na fonte do sistema.
 - Tamanhos no app: 13 legenda, 15 corpo e ênfase, 14 números, 18 abas, 22 título, 26 tempo. Espaços: 4, 8, 12, 16, 24.
