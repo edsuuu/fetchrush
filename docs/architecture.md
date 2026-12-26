@@ -133,11 +133,11 @@ Diário mais velho que o disco é seguro: ele afirma menos, e os bytes repetidos
 ## API local e extensão
 
 - `hyper` 1.13 direto, escutando só em `127.0.0.1`, porta padrão 4260.
-- `GET /v1/ping`, `GET /v1/downloads`, `POST /v1/downloads {url ou urls, folder?, queue?, size?, take_over?}`, que responde 201 com `{ids}`.
+- `GET /v1/ping`, `GET /v1/downloads`, `POST /v1/downloads {url ou urls, folder?, queue?, size?, take_over?}`, que responde 201 com `{ids}`, e `DELETE /v1/downloads/<id>[?delete_partial=true]`, que responde 200 com `{}` ou 404 se o número não está na lista.
 - Sem `take_over` (menu de contexto, CLI): 201 quer dizer "entrou na fila". Não há download do navegador para cancelar.
 - Com `take_over: true`, o 201 é uma promessa de que o Fetchrush consegue o arquivo, porque o navegador vai ser cancelado em seguida. A API exige `size` maior que zero e faz a sonda antes de responder, com prazo de 10 s. Só responde 201 se o servidor entregou 200 ou 206, com total igual ao `size`, sem cair na regra da página HTML. Em qualquer outro caso (403 por falta da sessão, tamanho diferente ou não informado, página de login, prazo estourado) responde 422 com o motivo e não cria download. O download aceito entra pelo fluxo normal, que refaz a sonda com o `expected_size`.
 - Toda rota exige `Authorization: Bearer <token>` (comparação em tempo constante), `Host` igual a `127.0.0.1:<port>` ou `localhost:<port>`, e `Origin` ausente ou de extensão (`chrome-extension://`). Corpo até 64 KiB. Sem cabeçalho CORS.
-- A CLI usa a mesma API quando outra instância segura a trava (`add` e `list`; ver "Linha de comando").
+- A CLI usa a mesma API quando outra instância segura a trava (`add`, `list` e `remove`; ver "Linha de comando").
 - Extensão: `manifest.json` (permissões `downloads`, `contextMenus`, `storage`; host `http://127.0.0.1/*`), `background.js` (service worker), `options.html` e `options.js` (porta, token, "assumir downloads", botão de teste). Sem script de conteúdo e sem código remoto. "Assumir downloads" vem desligado. Ligado, a extensão ouve `chrome.downloads.onCreated` e só pede para assumir quando o endereço é `http` ou `https` e o navegador já sabe o tamanho (`totalBytes` maior que zero); cancela o download do navegador só depois do 201. Resposta diferente, erro de rede ou Fetchrush fechado: não faz nada, e o navegador segue baixando.
 
 ## Linha de comando
@@ -156,8 +156,8 @@ Com a trava da pasta de dados ocupada por outra instância (app, `serve` ou um `
 
 | Comando | Com a trava ocupada |
 |---|---|
-| `download`, `remove`, `serve` | Sai com código 3 e uma linha: "o Fetchrush já está aberto nesta pasta de dados; use `fetchrush add <URL>` ou feche a outra instância" |
-| `add`, `list` | Usa a API da outra instância. Se a API não responde em 2 s (caso de um `fetchrush download`, que não tem API, ou de porta ocupada), sai com código 3 e a mesma linha, sem a sugestão do `add` |
+| `download`, `serve` | Sai com código 3 e uma linha: "o Fetchrush já está aberto nesta pasta de dados; use `fetchrush add <URL>` ou feche a outra instância" |
+| `add`, `list`, `remove` | Usa a API da outra instância. Se a API não responde em 2 s (caso de um `fetchrush download`, que não tem API, ou de porta ocupada), sai com código 3 e a mesma linha, sem a sugestão do `add` |
 
 Limite registrado no README: dois `fetchrush download` ao mesmo tempo só com pastas de dados diferentes (`FETCHRUSH_DIR`).
 
@@ -212,44 +212,55 @@ Limite registrado no README: dois `fetchrush download` ao mesmo tempo só com pa
 | Nome final ocupado na hora de concluir | O link falha, o arquivo sai como `nome (1).ext`; o outro fica intacto |
 | Pasta de destino fora do ar (disco externo desligado) ou `.fetchrush` que não abre | "Erro: disco", com o motivo; o diário fica. Com a pasta de volta, continua de onde parou |
 | Morte durante a finalização | A fase `finishing` do diário fecha o download na volta, sem baixar de novo |
+| Rede fora ou servidor que recusa | A janela e o terminal dizem o motivo em português (`readable_reason`, em `crates/engine/src/domain/state.rs`). O texto técnico, com o número do erro do sistema, fica no `state.json` e no `fetchrush list --json` |
 | Disco cheio ou sem permissão | "Erro" com o motivo do sistema; o diário fica coerente e a retomada funciona depois |
 | Processo morto | Diário e `.fetchrush` coerentes pela regra I1; retoma |
 | Falta de energia | Coberta pela ordem `sync_data` antes do diário. Não testada: só SIGKILL é testado |
 | Diário ilegível ou `.fetchrush` apagado | Recomeça do zero. Outro download de mesmo nome não ocupa o lugar do `.fetchrush` apagado: sai como `nome (1).ext` |
 | `state.json` ilegível | Carrega o `.bak`; se também falhar, guarda o arquivo como `state.json.corrupt` e abre vazio. Nunca apaga |
-| Segunda instância | `add` e `list` usam a API; os outros comandos saem com código 3 e instrução; o app mostra "o Fetchrush já está aberto" e sai |
+| Segunda instância | `add`, `list` e `remove` usam a API; os outros comandos saem com código 3 e instrução; o app mostra "o Fetchrush já está aberto" e sai |
 | Porta da API ocupada | O app segue sem API e mostra o aviso em Ajustes |
 
 ## Direção visual
 
-Laranja e preto neutro, com tema claro. A ideia que só serve a este projeto: **o arquivo é uma barra preta cortada em trechos que enchem de laranja ao mesmo tempo.** Essa barra é o progresso na lista, a peça principal do painel de detalhe e a primeira dobra do site. Ela é preta com laranja nos dois temas.
+Laranja e preto, as mesmas seis cores da página. A ideia que só serve a este projeto: **o arquivo é uma barra cortada em trechos que enchem ao mesmo tempo.** Essa barra ocupa metade de cada faixa da lista e é a primeira dobra do site.
 
-Movimento com função: quando um trecho é dividido, o corte aparece no ponto da divisão e o trecho novo começa a encher dali. Mostra causa e efeito. Com "Reduzir movimento" ligado em Ajustes, o corte aparece sem transição (o egui não lê a preferência do sistema; o site usa `prefers-reduced-motion`).
+- **Claro:** o fundo inteiro é laranja, e o que chegou é preto. **Escuro:** o fundo é preto, e o que chegou é laranja.
+- **O que falta é só contorno.** Quem chama é o que já veio. Trecho que caiu ganha hachura diagonal; trecho que espera para tentar de novo, listras em pé.
+- **Só quem anda usa a cor de destaque.** Pausado, na fila e com erro ficam na cor do texto fraco. O concluído vira uma linha de 6 px.
 
-Composição do app: barra de ações no topo; lateral com estados, categorias e filas; tabela densa no centro (linha de 28 px); painel de detalhe embaixo com o mapa grande e uma linha por conexão; rodapé com velocidade total, ativos, limite e estado da API. Cantos de 4 px, borda de 1 px, sem sombra.
+Movimento com função: quando um trecho é dividido, o corte desce em 200 ms, em ritmo constante, no ponto da divisão, e o trecho novo começa a encher dali. Mostra causa e efeito. Com "Reduzir movimento" ligado em Ajustes, o corte aparece sem transição (o egui não lê a preferência do sistema; o site usa `prefers-reduced-motion`).
+
+Composição do app, de cima para baixo:
+
+- **Ações**, e à direita filas, categorias, ajustes e tema.
+- **Abas de categoria** com a contagem, apoiadas numa linha de 3 px. Trocar de aba solta os outros filtros.
+- **Estados**, que filtram dentro da aba, e o menu "Ordem", no lugar do cabeçalho de tabela.
+- **Faixas de 56 px:** nome e estado à esquerda, barra na metade da largura (um terço na janela estreita), tempo e velocidade à direita. A faixa escolhida abre ali mesmo e mostra os dados e cada conexão. Esc fecha.
+- **Coluna "Fila e agenda":** as filas, que também filtram, e a régua de 24 horas com o horário de cada uma. Fila parada é um bloco vazado; ligada, um bloco cheio.
+- **Rodapé** com velocidade total, ativos, limite e a porta da extensão.
+
+Sem canto redondo, sombra nem degradê. Borda de 2 px.
 
 ### Tokens
 
-| Token | Escuro (padrão) | Claro |
+| Token | Claro | Escuro |
 |---|---|---|
-| `background` | `#0E0E0E` | `#FAFAFA` |
-| `surface` | `#171717` | `#FFFFFF` |
-| `surface-2` | `#1F1F1F` | `#F0F0F0` |
-| `border` | `#2E2E2E` | `#DADADA` |
-| `text` | `#F2F2F2` | `#141414` |
-| `text-2` | `#A8A8A8` | `#5C5C5C` |
-| `orange` (preenchimento, com texto `#0E0E0E`) | `#FF6A00` | `#FF6A00` |
-| `orange-text` (link, foco, número em destaque) | `#FF6A00` | `#B84700` |
-| `track` (fundo do mapa de trechos) | `#363636` | `#141414` |
-| `ok` | `#4CC38A` | `#18794E` |
-| `error` | `#FF6B5E` | `#C62A1F` |
+| `background` | `#FF6A00` | `#0E0E0E` |
+| `text` | `#0E0E0E` | `#F4F1EC` |
+| `soft_text` | `#2B1500` | `#A8A39B` |
+| `highlight` (o que chegou, ação principal, foco) | `#0E0E0E` | `#FF6A00` |
+| `on_highlight` | `#FFFFFF` | `#0E0E0E` |
+| `line` | `#0E0E0E` | `#2C2C2C` |
+| `tint` (faixa escolhida ou sob o ponteiro) | `#F06400` | `#1C1C1C` |
+| `marked` (letras marcadas num campo) | `#FFB27F` | `#632E09` |
 
-Os valores finais e o contraste são de quem implementa: um teste calcula a razão de contraste de cada par texto e fundo e falha abaixo de 4,5:1 (3:1 para o mapa e o anel de foco).
+Um teste em `crates/app/src/theme.rs` calcula o contraste de cada par e falha abaixo de 4,5:1 (3:1 para a barra e o anel de foco). Não há verde nem vermelho: erro e aviso usam ícone, texto forte e hachura.
 
-- **Título:** Big Shoulders Display 700 e 800 (OFL-1.1). Em caixa alta nos títulos de diálogo. O nome do arquivo no painel de detalhe usa a mesma fonte na grafia real, sem transformar: `Dados-v2.csv` e `dados-V2.csv` são arquivos diferentes e precisam aparecer diferentes, iguais ao que está no disco.
-- **Texto:** IBM Plex Sans 400 e 600 (OFL-1.1). **Números, URL e tamanhos:** IBM Plex Mono 400 e 500 (OFL-1.1), para as colunas não dançarem.
-- O egui lê TTF e OTF, não WOFF2: o app embute os TTF dos repositórios dos autores, com tag, SHA-256 e licença em `assets/fonts/`. A página usa a Kanit 700 e 800 itálico (OFL-1.1), nos WOFF2 de `@fontsource/kanit` 6.0.0, em `site/fonts/`; o texto dela é na fonte do sistema.
-- Tamanhos no app: 12 legenda, 13 corpo e tabela, 15 ênfase, 22 título. Espaços: 4, 8, 12, 16, 24.
+- **Abas, títulos, tempos e números:** Kanit 700 e 800 itálico (OFL-1.1), a mesma da página. Ela não tem algarismo de largura fixa: no relógio, cada um ocupa a largura do mais largo.
+- **Texto, nomes de arquivo e endereços:** IBM Plex Sans 400 e 600 (OFL-1.1), na grafia real: `Dados-v2.csv` e `dados-V2.csv` são arquivos diferentes e precisam aparecer diferentes.
+- O egui lê TTF e OTF, não WOFF2: o app embute TTF, com origem, SHA-256 e licença em `assets/`. A página usa os WOFF2 de `@fontsource/kanit` 6.0.0, em `site/fonts/`; o texto dela é na fonte do sistema.
+- Tamanhos no app: 13 legenda, 15 corpo e ênfase, 14 números, 18 abas, 22 título, 26 tempo. Espaços: 4, 8, 12, 16, 24.
 - Ícones: Phosphor, um conjunto só. Botão só com ícone tem nome acessível.
 - Estado nunca depende só de cor: ícone e texto acompanham.
 
@@ -257,15 +268,16 @@ Os valores finais e o contraste são de quem implementa: um teste calcula a raz�
 
 Lista (vazia com instrução de colar um endereço, com dados, com 5.000 itens, com nome longo cortado no meio e completo na dica), detalhe (conectando, baixando, tamanho desconhecido, pausado, erro com motivo e "Tentar de novo", concluído com "Abrir pasta", concluído com o aviso de tamanho não informado, "não retoma"), Adicionar (um endereço ou lote, pasta, fila, começar agora ou deixar na fila), Filas e agenda, Categorias, Ajustes (conexões, limite, pasta padrão, tema, reduzir movimento, extensão com porta, token e botão de copiar).
 
-Tamanho desconhecido: o mapa vira um trecho só, com uma faixa laranja que anda enquanto chegam bytes (parada com "Reduzir movimento"); a coluna de progresso mostra os bytes baixados no lugar da porcentagem, e o tempo restante mostra um traço. Nada de barra em 0% nem em 100% inventado.
+Tamanho desconhecido: a barra vira um trecho só, com um bloco que anda enquanto chegam bytes (parado com "Reduzir movimento"); a linha embaixo do nome mostra os bytes baixados no lugar da porcentagem, e o tempo restante mostra um traço. Nada de barra em 0% nem em 100% inventado.
 
-Teclado: Cmd/Ctrl+N adiciona, Espaço pausa e retoma, Delete remove, setas andam na lista, Cmd/Ctrl+vírgula abre Ajustes, Tab percorre tudo.
+Teclado: Cmd/Ctrl+N adiciona, Espaço pausa e retoma, Delete remove, setas andam na lista, Esc fecha a faixa aberta, Cmd/Ctrl+vírgula abre Ajustes, Tab percorre tudo.
 
 ## Como a tela é provada
 
 - `egui_kittest`: roda a interface real sem janela, acha controles pelo nome acessível, reprova controle sem nome, compara imagem e grava MP4 (feature `video`, com o `ffmpeg` já instalado).
 - Comparação de imagem só no macOS, onde as referências são geradas. Em Linux e Windows os mesmos testes rodam sem comparar imagem.
 - `fetchrush-app --print arquivo.png` usa `ViewportCommand::Screenshot` para a janela real fotografar a si mesma e sair. A gravação de tela está negada neste Mac (conferido por outro time em 22/12/2026); este caminho não precisa dela e não captura a tela do dono.
+- `ci` com a opção `images`: refaz as imagens, a janela real e o vídeo num macOS do GitHub e guarda tudo no artefato `window-images`. Alguém olha cada uma antes de trocar as do repositório.
 - Lista longa: a suíte comum confere, pela contagem de linhas desenhadas, que 5.000 itens desenham só as visíveis. O tempo de quadro é medido em teste próprio, compilado com `--release`: mediana de pelo menos 100 passos completos do egui no `egui_kittest` (lógica, layout e tesselação, sem a placa de vídeo), gravada em `docs/evidence/frame.json`. Em perfil de depuração e com a máquina dividida, o número não diz nada sobre o app.
 - Site: `qa/site.spec.ts`, no Playwright 1.66.1, em Chromium, Firefox e WebKit, sem janela, em 320, 375, 768, 1024, 1440 e 1920 px, nos dois temas, com e sem movimento reduzido. Reprova rolagem lateral, texto cortado, quebrado ou sobreposto, alvo de toque menor que 44 px, imagem ou vídeo que não abre, erro no console, contraste abaixo de AA e número da página diferente do medido. Roda no CI.
 - Extensão: `qa/extension-api.spec.ts` roda o service worker com um `chrome` simulado contra a API de verdade; `qa/extension.spec.ts` carrega `extension/` no Chromium do Playwright, sem janela e em perfil temporário, e confere quem ficou com cada download. Não toca no perfil nem na pasta de downloads do dono.

@@ -2,7 +2,7 @@
 
 Gerenciador de downloads em Rust: baixa o arquivo em vários trechos ao mesmo tempo e retoma o que caiu. Tem janela, linha de comando e uma extensão para navegadores Chromium. [English](README.en.md)
 
-![Janela do Fetchrush baixando um arquivo em 8 trechos](site/media/window-dark.png)
+![Janela do Fetchrush: uma faixa por download, e a primeira aberta com cada conexão](site/media/window-dark.png)
 
 ## O que faz
 
@@ -74,7 +74,7 @@ cargo run --release -p fetchrush-cli -- list
 | `fetchrush add URL... [--queue NOME] [-o PASTA]` | Põe na fila. O que está na lista com erro, com o mesmo endereço e a mesma pasta, continua de onde parou |
 | `fetchrush serve [--port N \| --no-api] [--until-done]` | Baixa as filas, obedece à agenda e atende a API local |
 | `fetchrush list [--json]` | Mostra os downloads |
-| `fetchrush remove ID [--delete-partial]` | Tira da lista. Arquivo concluído não é apagado |
+| `fetchrush remove ID [--delete-partial]` | Tira da lista, também com a janela ou o `serve` aberto. Arquivo concluído não é apagado |
 
 Sem `-o`, os dois gravam em lugares diferentes: `download` usa a pasta atual; `add` usa a pasta padrão dos ajustes, que de fábrica é a de downloads do sistema, com uma subpasta por categoria (um `.zip` vai para `Compactados`).
 

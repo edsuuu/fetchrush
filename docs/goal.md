@@ -60,12 +60,12 @@ Todos conferidos em `127.0.0.1`, com arquivos gerados na hora e o servidor de fa
 20. A lista mostra nome, tamanho, progresso com os trechos, estado (na fila, conectando, baixando, pausado, concluído, erro), velocidade, tempo restante e fila. Ordena por qualquer coluna.
 21. Adicionar, pausar, retomar, pausar tudo, remover (com opção de apagar o parcial), abrir pasta, iniciar e parar fila: tudo funciona só com teclado, com foco visível. Nenhum controle fica sem nome para leitor de tela (teste falha se houver).
 22. Telas completas: vazio, conectando, tamanho desconhecido, erro com motivo e ação, concluído, nome de 200 caracteres sem estourar a coluna, 5.000 itens, tema escuro e claro, em 760, 1100 e 1440 px de largura. Com 5.000 itens, a suíte comum confere que só as linhas visíveis são desenhadas; a fluidez é medida à parte, em `--release`: mediana de pelo menos 100 quadros abaixo de 16 ms, com o número gravado em `docs/evidence/frame.json`. Contraste AA conferido por teste dos tokens.
-23. O painel de detalhe mostra cada trecho enchendo, a conexão de cada um, se o servidor retoma, a URL e a pasta.
+23. A faixa aberta mostra cada trecho enchendo, a conexão de cada um, se o servidor retoma, a URL e a pasta.
 
 ### Linha de comando
 
 24. `fetchrush download`, `add`, `list --json`, `remove` e `serve` usam o mesmo motor e a mesma pasta de dados do aplicativo. Erro sai com código diferente de zero e mensagem em uma linha. Ctrl-C pausa limpo; rodar de novo retoma.
-39. Com outra instância segurando a pasta de dados: `download`, `remove` e `serve` saem com código diferente de zero e uma linha que diz quem está aberto e o que fazer; `add` e `list` usam a API da outra instância e, se ela não responde (caso de um `fetchrush download` em outro terminal, que não tem API), saem do mesmo jeito. Nenhum deles espera para sempre nem escreve na pasta de dados.
+39. Com outra instância segurando a pasta de dados: `download` e `serve` saem com código diferente de zero e uma linha que diz quem está aberto e o que fazer; `add`, `list` e `remove` usam a API da outra instância e, se ela não responde (caso de um `fetchrush download` em outro terminal, que não tem API), saem do mesmo jeito. Nenhum deles espera para sempre nem escreve na pasta de dados.
 
 ### Navegador
 
