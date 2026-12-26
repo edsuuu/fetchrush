@@ -138,11 +138,15 @@ async fn send(
     let size = body.iter().map(|part| part.len()).sum::<usize>();
     let limit = mode.cut_at.or(mode.hang_at).map(|limit| limit as usize);
     let limit = limit.filter(|limit| *limit < size && route.breaks(mode));
+    let held = mode.holds_from.map(|from| from.saturating_sub(reply.start as u64) as usize);
+    let held = held.filter(|held| *held < limit.unwrap_or(size));
+    let limit = held.or(limit);
     let chunked = mode.body == Body::Chunked && reply.status == 200;
 
     let began = Instant::now();
     // Blocos de até um décimo de segundo da taxa, para o ritmo ser contínuo.
     let block = mode.rate.map_or(BLOCK, |rate| (rate as usize / 10).clamp(1, BLOCK));
+    let mut allowance = mode.allowance.clone();
     let mut sent = 0;
     let mut output = header(&reply).into_bytes();
     for piece in body.iter().flat_map(|part| part.chunks(block)) {
@@ -152,6 +156,10 @@ async fn send(
         }
         if let Some(rate) = mode.rate.filter(|_| sent > 0) {
             tokio::time::sleep_until(began + Duration::from_secs_f64(sent as f64 / rate as f64)).await;
+        }
+        if let Some(allowance) = &mut allowance {
+            // Só falha se o teste largou o outro lado, e aí não há mais o que segurar.
+            let _ = allowance.wait_for(|allowed| *allowed >= (sent + piece.len()) as u64).await;
         }
         if chunked {
             output.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());
@@ -172,7 +180,7 @@ async fn send(
     }
     if limit.is_some() {
         writer.write_all(&output).await?;
-        if mode.cut_at.is_none() {
+        if held.is_some() || mode.cut_at.is_none() {
             return std::future::pending().await;
         }
         return Ok(());

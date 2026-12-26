@@ -78,6 +78,10 @@ pub(crate) fn create(journal: &mut Journal, size: u64) -> io::Result<File> {
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
                 created => {
                     let file = created?;
+                    #[cfg(windows)]
+                    if size >= SPARSE_FROM {
+                        make_sparse(&journal.partial());
+                    }
                     file.set_len(size)?;
                     return Ok(file);
                 }
@@ -85,6 +89,25 @@ pub(crate) fn create(journal: &mut Journal, size: u64) -> io::Result<File> {
         }
         journal.number += 1;
     }
+}
+
+/// Abaixo disto, chamar o `fsutil` demora mais que preencher o arquivo.
+#[cfg(windows)]
+const SPARSE_FROM: u64 = 16 * 1024 * 1024;
+
+/// No NTFS o arquivo não nasce esparso: o primeiro bloco do último trecho faria o sistema escrever zeros
+/// em tudo que vem antes, com o download parado. Se não der, é só essa espera.
+// ponytail: um processo por download, uns 20 ms. A chamada direta (`FSCTL_SET_SPARSE`) pede `unsafe`.
+#[cfg(windows)]
+fn make_sparse(path: &Path) {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let Some(system) = std::env::var_os("SystemRoot") else { return };
+    let mut fsutil = Command::new(Path::new(&system).join("System32").join("fsutil.exe"));
+    fsutil.args(["sparse", "setflag"]).arg(path).creation_flags(CREATE_NO_WINDOW);
+    let _ = fsutil.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 /// Abre o `.fetchrush` de uma retomada. `None` se ele não está lá com o tamanho certo.
@@ -201,6 +224,33 @@ mod tests {
             panic!()
         };
         assert_eq!(segments, [Span { start: 0, position: 40, end: 100 }]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn large_partial_is_sparse_so_the_last_segment_does_not_wait_for_zeros() {
+        use std::os::windows::fs::MetadataExt;
+
+        const FILE_ATTRIBUTE_SPARSE_FILE: u32 = 0x200;
+        let folder = tempfile::tempdir().unwrap();
+        let new = |name: &str| {
+            let path = folder.path().join(format!("{name}.json"));
+            Journal::new(
+                path,
+                String::new(),
+                String::new(),
+                folder.path().into(),
+                name.into(),
+                Phase::DownloadingStream,
+            )
+        };
+
+        let [large, small] = [("grande com espaço.iso", SPARSE_FROM), ("pequeno", SPARSE_FROM - 1)]
+            .map(|(name, size)| create(&mut new(name), size).unwrap().metadata().unwrap());
+
+        assert_eq!((large.len(), small.len()), (SPARSE_FROM, SPARSE_FROM - 1));
+        assert!(large.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE != 0);
+        assert!(small.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE == 0);
     }
 
     #[test]

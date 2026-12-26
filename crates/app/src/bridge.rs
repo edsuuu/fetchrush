@@ -225,14 +225,14 @@ fn serve(
         }
         let state = service.snapshot();
         let port = state.settings.port;
+        let mut opened = None;
         if with_api && tried_port != Some(port) {
             tried_port = Some(port);
             // A anterior fecha antes: na mesma porta, a nova não abriria.
             drop(api.take());
             let (new_api, status) = open_api(&runtime, &service, data, port);
             api = new_api;
-            lock(board).api = status;
-            changed();
+            opened = Some(status);
         }
         let paces = meter.measure(&state.downloads, Instant::now());
         let listing = Listing { state, paces };
@@ -243,13 +243,18 @@ fn serve(
             current.list = List::Open(Arc::clone(&last));
             current.revision += 1;
         }
-        // Junto com a lista, para quem acabou de entrar já estar nela.
+        // Tudo junto: quem acabou de entrar já está na lista, e a porta nova não aparece com o formulário
+        // dela ainda aberto.
+        let api_changed = opened.is_some();
+        if let Some(status) = opened {
+            current.api = status;
+        }
         let replied = reply.is_some();
         if replied {
             current.reply = reply.take();
         }
         drop(current);
-        if is_new || replied {
+        if is_new || api_changed || replied {
             changed();
         }
         let pause = if service.has_work() { WITH_DOWNLOAD } else { WITHOUT_DOWNLOAD };

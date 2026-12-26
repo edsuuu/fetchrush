@@ -108,7 +108,7 @@ async fn file_that_changes_during_the_pause_restarts_from_zero() {
     let (_, route) = publish("/pause/file.bin", 4 * MIB, with_rate);
     let new = generate(50, 4 * MIB);
 
-    scene.download_until("/pause/file.bin", MIB).await;
+    scene.download_until(&route, "/pause/file.bin", MIB).await;
     let before = route.requests();
     route.change(|mode| (mode.content, mode.etag) = (Arc::clone(&new), Some("\"v2\"".into())));
     let completed = scene.download("/pause/file.bin").await.unwrap();
@@ -184,7 +184,7 @@ async fn criterion_08_without_a_strong_validator_uses_one_connection_and_restart
             mode.rate = Some(4 * MIB as u64);
         });
 
-        scene.download_until(&path, 400 * KIB).await;
+        scene.download_until(&route, &path, 400 * KIB).await;
         let completed = scene.download(&path).await.unwrap();
 
         same_sha(&completed.path, &source);
@@ -355,7 +355,7 @@ async fn criterion_35_segments_stay_on_the_probed_mirror_even_after_resuming() {
     let (_, b) = publish("/c35/b/file.bin", 8 * MIB, mirror("\"b\""));
     let redirector = publish_redirector("/c35/file.bin", ["/c35/a/file.bin", "/c35/b/file.bin"]);
 
-    scene.download_until("/c35/file.bin", 2 * MIB).await;
+    scene.download_until(&a, "/c35/file.bin", 2 * MIB).await;
     let resume_probe = a.requests();
     let completed = scene.download("/c35/file.bin").await.unwrap();
 
@@ -374,7 +374,7 @@ async fn dead_final_url_goes_back_to_the_original_without_losing_progress() {
     let (_, new) = publish("/dead/new.bin", 4 * MIB, with_rate);
     publish_redirector("/dead/file.bin", ["/dead/old.bin", "/dead/new.bin"]);
 
-    scene.download_until("/dead/file.bin", 2 * MIB).await;
+    scene.download_until(&old, "/dead/file.bin", 2 * MIB).await;
     old.change(|mode| mode.status = Some(403));
     let completed = scene.download("/dead/file.bin").await.unwrap();
 
@@ -466,12 +466,12 @@ async fn kill_while_finishing_completes_without_asking_for_the_file_again() {
 #[tokio::test]
 async fn partial_that_vanished_or_shrank_restarts_from_zero() {
     let scene = Scene::new();
-    let (source, _) = publish("/gone/file.bin", 4 * MIB, |mode| mode.rate = Some(MIB as u64));
+    let (source, route) = publish("/gone/file.bin", 4 * MIB, |mode| mode.rate = Some(MIB as u64));
     let partial = scene.destination().join("file.bin.fetchrush");
 
-    scene.download_until("/gone/file.bin", MIB).await;
+    scene.download_until(&route, "/gone/file.bin", MIB).await;
     fs::File::options().write(true).open(&partial).unwrap().set_len(10).unwrap();
-    scene.download_until("/gone/file.bin", MIB).await;
+    scene.download_until(&route, "/gone/file.bin", MIB).await;
     fs::remove_file(&partial).unwrap();
     let completed = scene.download("/gone/file.bin").await.unwrap();
 
@@ -495,10 +495,10 @@ async fn deleted_partial_does_not_become_another_download_in_any_phase() {
             // O disco de quem morreu antes de dar o nome final e depois perdeu o `.fetchrush`.
             fs::remove_file(scene.download(&paths[0]).await.unwrap().path).unwrap();
         } else {
-            scene.download_until(&paths[0], MIB).await;
+            scene.download_until(&route, &paths[0], MIB).await;
             fs::remove_file(scene.destination().join("disk.img.fetchrush")).unwrap();
         }
-        scene.download_until(&paths[1], MIB).await;
+        scene.download_until(&other, &paths[1], MIB).await;
         let before = other.bytes();
         let end = scene.download(&paths[0]).await.unwrap();
         let other_end = scene.download(&paths[1]).await.unwrap();
@@ -515,7 +515,7 @@ async fn unavailable_folder_gives_an_error_and_its_return_continues_from_where_i
     let scene = Scene::new();
     let (source, route) = publish("/outside/file.bin", 4 * MIB, |mode| mode.rate = Some(MIB as u64));
 
-    scene.download_until("/outside/file.bin", 2 * MIB).await;
+    scene.download_until(&route, "/outside/file.bin", 2 * MIB).await;
     scene.without_the_folder("/outside/file.bin").await;
     let before = route.bytes();
     let completed = scene.download("/outside/file.bin").await.unwrap();
@@ -548,7 +548,7 @@ async fn partial_that_does_not_open_is_not_treated_as_missing() {
     let (source, route) = publish("/locked/file.bin", 4 * MIB, |mode| mode.rate = Some(MIB as u64));
     let partial = scene.destination().join("file.bin.fetchrush");
 
-    scene.download_until("/locked/file.bin", 2 * MIB).await;
+    scene.download_until(&route, "/locked/file.bin", 2 * MIB).await;
     let released = fs::metadata(&partial).unwrap().permissions();
     let mut locked = released.clone();
     locked.set_readonly(true);

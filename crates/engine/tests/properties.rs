@@ -36,7 +36,8 @@ async fn pause_and_check(seed: u64) {
 
     for _ in 0..3 {
         let step = MIB / 8 + lottery.next_u64() as usize % MIB;
-        scene.download_until(&path, promised + step).await;
+        // Com o disco lento, a pausa anterior pode ter guardado tudo o que o servidor entrega.
+        scene.download_until(&route, &path, (promised + step).min(size - HELD)).await;
         let disk = fs::read(&partial).unwrap();
         let segments = segments_in_journal(&scene);
         for Span { start, position, .. } in &segments {
@@ -155,7 +156,7 @@ async fn change_while_paused(seed: u64) {
     let size = [4, 5, 3][seed as usize % 3] * MIB;
     let new = generate(100 + seed, size);
 
-    scene.download_until(&path, MIB / 4 + lottery.next_u64() as usize % (2 * MIB)).await;
+    scene.download_until(&route, &path, MIB / 4 + lottery.next_u64() as usize % (2 * MIB)).await;
     route.change(|mode| {
         (mode.content, mode.etag) = (Arc::clone(&new), Some("\"v2\"".into()));
         mode.honor_if_range = seed < 3;
@@ -216,7 +217,7 @@ async fn rule_i8_every_request_goes_to_the_same_final_url() {
         let redirector = Mode { redirects: destinations.to_vec(), ..Mode::default() };
         let redirector = SERVER.publish(&path, redirector);
 
-        scene.download_until(&path, MIB + lottery.next_u64() as usize % MIB).await;
+        scene.download_until(&a, &path, MIB + lottery.next_u64() as usize % MIB).await;
         let completed = scene.download(&path).await.unwrap();
 
         same_sha(&completed.path, &source);

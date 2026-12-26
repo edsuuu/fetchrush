@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::watch;
+
 /// Como uma rota responde. Os campos se combinam: `ignore_range` com `cut_at`, por exemplo.
 #[derive(Clone)]
 pub struct Mode {
@@ -23,6 +25,9 @@ pub struct Mode {
     pub cut_at: Option<u64>,
     /// Fica mudo depois de tantos bytes, sem fechar a conexão.
     pub hang_at: Option<u64>,
+    /// Fica mudo a partir desta posição do arquivo, em toda resposta e sem fechar a conexão: até o modo
+    /// mudar, ninguém termina.
+    pub holds_from: Option<u64>,
     /// Quantas respostas o corte, a pendura e a mudez estragam. `None` estraga todas.
     pub failures: Option<u64>,
     /// Aceita a conexão e nunca responde.
@@ -39,6 +44,8 @@ pub struct Mode {
     pub status: Option<u16>,
     /// Bytes por segundo de cada conexão.
     pub rate: Option<u64>,
+    /// Quantos bytes cada resposta já pode ter entregado. Quem diz é o teste, no lugar do relógio.
+    pub allowance: Option<watch::Receiver<u64>>,
     /// Conexões atendidas ao mesmo tempo e o status que as outras recebem.
     pub cap: Option<(usize, u16)>,
     /// `Retry-After`, em segundos, nas respostas de `cap` e de `status`.
@@ -63,6 +70,7 @@ impl Default for Mode {
             body: Body::WithSize,
             cut_at: None,
             hang_at: None,
+            holds_from: None,
             failures: None,
             mute: false,
             refuses: false,
@@ -71,6 +79,7 @@ impl Default for Mode {
             redirects: Vec::new(),
             status: None,
             rate: None,
+            allowance: None,
             cap: None,
             retry_after: None,
             delay: Duration::ZERO,

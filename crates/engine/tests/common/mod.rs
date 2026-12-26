@@ -15,6 +15,9 @@ use tokio::time::{sleep, timeout};
 
 pub const KIB: usize = 1024;
 pub const MIB: usize = 1024 * KIB;
+/// O fim do arquivo que o servidor só entrega depois da pausa de `download_until`.
+pub const HELD: usize = 64 * KIB;
+pub const DEADLINE: Duration = Duration::from_secs(60);
 
 pub static SERVER: LazyLock<Server> = LazyLock::new(Server::in_range);
 
@@ -66,13 +69,15 @@ impl Scene {
         within_deadline(self.download_with(path, &timings(), &Control::default())).await
     }
 
-    /// Baixa até passar de `bytes` e pausa, como quem fecha o programa no meio.
-    pub async fn download_until(&self, path: &str, bytes: usize) {
+    /// Baixa até passar de `bytes` e pausa, como quem fecha o programa no meio. `route` é quem entrega o
+    /// arquivo, também quando `path` redireciona.
+    pub async fn download_until(&self, route: &Route, path: &str, bytes: usize) {
         let control = Control::default();
-        // O andamento só conta o que o disco já guardou. Sem limite, um disco parado por meio segundo
-        // deixava a rede trazer o resto do arquivo antes da pausa.
         control.limit().change(NonZeroU64::new(MIB as u64));
-        let timings = timings();
+        // O andamento só conta o que o disco já guardou. Com o disco parado, a rede traria o resto do
+        // arquivo antes da pausa: quem impede é o servidor, que segura o fim, e não uma conta de tempo.
+        route.change(|mode| mode.holds_from = Some((mode.content.len() - HELD) as u64));
+        let timings = Timings { silence: DEADLINE, ..timings() };
         let pause = async {
             while control.snapshot().downloaded < bytes as u64 {
                 sleep(Duration::from_millis(2)).await;
@@ -82,6 +87,7 @@ impl Scene {
         let (result, ()) =
             within_deadline(async { tokio::join!(self.download_with(path, &timings, &control), pause) }).await;
         assert!(matches!(result, Err(Error::Paused)), "devia pausar no meio: {result:?}");
+        route.change(|mode| mode.holds_from = None);
     }
 
     /// Roda com o disco externo desligado e liga de novo.
@@ -115,7 +121,7 @@ pub fn timings() -> Timings {
 }
 
 pub async fn within_deadline<T>(job: impl Future<Output = T>) -> T {
-    timeout(Duration::from_secs(60), job).await.expect("passou do prazo do teste")
+    timeout(DEADLINE, job).await.expect("passou do prazo do teste")
 }
 
 pub fn publish(path: &str, size: usize, change: impl FnOnce(&mut Mode)) -> (Arc<[u8]>, Arc<Route>) {
