@@ -6,14 +6,17 @@ Licenciado sob a Apache License, Versão 2.0 (arquivo LICENSE).
 Este produto inclui componentes de terceiros, que mantêm as próprias licenças:
 
 - Big Shoulders Display (fonte), SIL Open Font License 1.1.
-  assets/fonts/OFL-big-shoulders-display.txt e site/fonts/OFL-big-shoulders-display.txt
+  assets/fonts/OFL-big-shoulders-display.txt
 - IBM Plex Sans (fonte), SIL Open Font License 1.1.
   assets/fonts/OFL-ibm-plex-sans.txt
 - IBM Plex Mono (fonte), SIL Open Font License 1.1.
-  assets/fonts/OFL-ibm-plex-mono.txt e site/fonts/OFL-ibm-plex-mono.txt
+  assets/fonts/OFL-ibm-plex-mono.txt
+- Kanit (fonte da página), SIL Open Font License 1.1.
+  site/fonts/OFL-kanit.txt
 - Phosphor Icons, licença MIT.
   assets/icons/LICENSE-phosphor.txt
 
-A origem e a soma SHA-256 de cada arquivo estão em assets/README.md.
+A origem e a soma SHA-256 de cada arquivo do aplicativo estão em assets/README.md.
+As da Kanit estão em docs/decisions.md.
 As bibliotecas Rust são baixadas do crates.io na compilação, nas versões do
 Cargo.lock, cada uma sob a licença declarada por ela.
