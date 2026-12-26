@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::error::{ContextKind, ErrorKind};
-use clap::{Parser, Subcommand};
+use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use fetchrush_engine::domain::state::{Download, MAIN_QUEUE, Status, Timings};
 use fetchrush_engine::{CONNECTIONS, Error, NewDownload, Service, Url};
 
@@ -25,9 +25,12 @@ const BUSY: u8 = 3;
 /// O Ctrl-C chegou antes do fim.
 const INTERRUPTED: u8 = 130;
 
+/// O molde do `clap` traz o "Usage" em inglês. O título fica em negrito e sublinhado, como os dele.
+const HELP: &str = "{about-with-newline}\n\x1b[1;4mUso:\x1b[0m {usage}\n\n{all-args}";
+
 /// Baixa arquivos da web em trechos e retoma o que caiu.
 #[derive(Parser)]
-#[command(name = "fetchrush", version)]
+#[command(name = "fetchrush", version, override_usage = "fetchrush <COMANDO>")]
 struct Arguments {
     #[command(subcommand)]
     command: Command,
@@ -36,42 +39,51 @@ struct Arguments {
 #[derive(Subcommand)]
 enum Command {
     /// Baixa agora e termina quando o arquivo está pronto. Rodar de novo retoma.
+    #[command(override_usage = "fetchrush download [OPÇÕES] <URLS>...")]
     Download {
+        /// Endereços dos arquivos, separados por espaço.
         #[arg(required = true, value_parser = parse_url)]
         urls: Vec<Url>,
-        /// Pasta onde o arquivo fica.
-        #[arg(short = 'o', long, default_value = ".")]
+        /// Pasta onde o arquivo fica. Sem isto, a pasta atual.
+        #[arg(short = 'o', long, value_name = "PASTA", default_value = ".", hide_default_value = true)]
         folder: PathBuf,
         /// Conexões simultâneas, de 1 a 16. Sem isto, vale o dos ajustes.
-        #[arg(long, value_parser = parse_connections)]
+        #[arg(long, value_name = "N", value_parser = parse_connections)]
         connections: Option<usize>,
         /// Bytes por segundo. Aceita k, M e G: 500k, 1,5M.
-        #[arg(long, value_parser = parse_limit)]
+        #[arg(long, value_name = "TAXA", value_parser = parse_limit)]
         limit: Option<NonZeroU64>,
         /// Arquivo PEM com uma autoridade de certificado a mais.
-        #[arg(long)]
+        #[arg(long, value_name = "ARQUIVO")]
         ca: Option<PathBuf>,
         /// Mostra o andamento e os trechos em JSON, um objeto por linha.
         #[arg(long)]
         json: bool,
     },
     /// Põe na fila, sem baixar. Quem baixa é o `fetchrush serve` ou o aplicativo.
+    #[command(override_usage = "fetchrush add [OPÇÕES] <URLS>...")]
     Add {
+        /// Endereços dos arquivos, separados por espaço.
         #[arg(required = true, value_parser = parse_url)]
         urls: Vec<Url>,
-        #[arg(long, default_value = MAIN_QUEUE)]
+        /// Fila que recebe o download. Sem isto, a Principal.
+        #[arg(long, value_name = "NOME", default_value = MAIN_QUEUE, hide_default_value = true)]
         queue: String,
         /// Pasta onde o arquivo fica. Sem isto, a pasta padrão, separada por categoria.
-        #[arg(short = 'o', long)]
+        #[arg(short = 'o', long, value_name = "PASTA")]
         folder: Option<PathBuf>,
     },
     /// Mostra os downloads.
+    #[command(override_usage = "fetchrush list [OPÇÕES]")]
     List {
+        /// Mostra a lista em JSON, numa linha só.
         #[arg(long)]
         json: bool,
     },
     /// Tira um download da lista. Arquivo concluído não é apagado.
+    #[command(override_usage = "fetchrush remove [OPÇÕES] <ID>")]
     Remove {
+        /// Número que aparece no `fetchrush list`.
         #[arg(value_parser = parse_id)]
         id: u64,
         /// Apaga também o arquivo pela metade.
@@ -79,9 +91,10 @@ enum Command {
         delete_partial: bool,
     },
     /// Baixa o que está nas filas, obedecendo à agenda, e atende a API local.
+    #[command(override_usage = "fetchrush serve [OPÇÕES]")]
     Serve {
         /// Porta da API local. Sem isto, a dos ajustes, que nasce em 4260.
-        #[arg(long, value_parser = parse_port, conflicts_with = "no_api")]
+        #[arg(long, value_name = "PORTA", value_parser = parse_port, conflicts_with = "no_api")]
         port: Option<u16>,
         /// Não abre a API local.
         #[arg(long)]
@@ -121,8 +134,32 @@ fn parse_limit(text: &str) -> Result<NonZeroU64, String> {
     limit.ok_or_else(|| "use um número maior que zero, como 500k ou 1,5M".to_owned())
 }
 
+/// Os títulos e o `-h`, que o `clap` só escreve em inglês, no comando e nos que estão dentro dele.
+fn in_portuguese(command: clap::Command) -> clap::Command {
+    let help = Arg::new("help").short('h').long("help").action(ArgAction::Help).help("Mostra esta ajuda");
+    command
+        .help_template(HELP)
+        .subcommand_help_heading("Comandos")
+        .disable_help_flag(true)
+        .arg(help)
+        .mut_args(|argument| {
+            let heading = if argument.is_positional() { "Argumentos" } else { "Opções" };
+            argument.help_heading(heading)
+        })
+        .mut_subcommands(in_portuguese)
+}
+
+fn command_line() -> clap::Command {
+    let version = Arg::new("version").short('V').long("version").action(ArgAction::Version).help("Mostra a versão");
+    let mut command = in_portuguese(Arguments::command().disable_version_flag(true).arg(version));
+    // O `help` só existe depois de o `clap` montar tudo.
+    command.build();
+    command.mut_subcommand("help", |help| help.about("Mostra esta ajuda ou a de um comando").help_template("{about}\n"))
+}
+
 fn main() -> ExitCode {
-    let command = match Arguments::try_parse() {
+    let matches = command_line().try_get_matches();
+    let command = match matches.and_then(|matches| Arguments::from_arg_matches(&matches)) {
         Ok(arguments) => arguments.command,
         Err(error) => return refuse(&error),
     };
@@ -138,7 +175,7 @@ fn main() -> ExitCode {
     })
 }
 
-/// Ajuda e versão saem como o `clap` as escreve. Argumento errado vira uma linha.
+/// Ajuda e versão saem na saída comum. Argumento errado vira uma linha.
 fn refuse(error: &clap::Error) -> ExitCode {
     if !error.use_stderr() || error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
         let _ = error.print();

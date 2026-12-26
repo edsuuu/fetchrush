@@ -252,5 +252,5 @@ fn invalid_port_prints_one_line() {
 
     let end = scene.fetchrush(&["serve", "--port", "0"]);
 
-    refused(&end, 2, "erro: '0' não serve em --port <PORT>: use de 1 a 65535; veja fetchrush --help\n");
+    refused(&end, 2, "erro: '0' não serve em --port <PORTA>: use de 1 a 65535; veja fetchrush --help\n");
 }

@@ -427,10 +427,10 @@ fn criterion_24_wrong_argument_prints_one_line() {
             &["download", "not-a-url"],
             "'not-a-url' não serve em <URLS>...: não é um endereço completo, como https://exemplo.org/arquivo",
         ),
-        (&["download", "--connections", "99", url], "'99' não serve em --connections <CONNECTIONS>: use de 1 a 16"),
+        (&["download", "--connections", "99", url], "'99' não serve em --connections <N>: use de 1 a 16"),
         (&["remove", "a\nb"], "'a b' não serve em <ID>: use o número que aparece no `fetchrush list`"),
         (&["download"], "faltou <URLS>..."),
-        (&["download", url, "--connections"], "falta o valor de --connections <CONNECTIONS>"),
+        (&["download", url, "--connections"], "falta o valor de --connections <N>"),
         (&["list", "--nothing"], "o fetchrush não conhece --nothing"),
         (&["nothing"], "o fetchrush não conhece nothing"),
         (&["list", "--json=1"], "não entendi o comando"),
@@ -448,7 +448,31 @@ fn criterion_24_wrong_argument_prints_one_line() {
         let end = scene.fetchrush(&arguments);
         assert!(end.status.success() && !end.stdout.is_empty(), "{arguments:?}");
     }
-    assert!(text(&scene.fetchrush(&[]).stderr).contains("Usage: fetchrush"));
+    assert!(text(&scene.fetchrush(&[]).stderr).contains("Uso: fetchrush"));
+}
+
+/// O que não for trocado aqui volta para o inglês do `clap`, também num comando novo.
+#[test]
+fn help_has_no_english_from_the_library() {
+    let scene = Scene::new();
+    let mut requests = vec![vec!["--help"], vec!["help"], vec!["help", "download"], vec!["help", "help"]];
+    requests.extend(["download", "add", "list", "remove", "serve"].map(|command| vec![command, "--help"]));
+    for request in requests {
+        let end = scene.fetchrush(&request);
+
+        let help = text(&end.stdout);
+        assert!(end.status.success() && !help.is_empty(), "{request:?}: {}", text(&end.stderr));
+        for english in ["Usage:", "Commands:", "Arguments:", "Options:", "[OPTIONS]", "[default", "Print "] {
+            assert!(!help.contains(english), "{request:?} traz {english:?}:\n{help}");
+        }
+    }
+    for request in [vec!["--help"], vec!["download", "-h"]] {
+        let help = text(&scene.fetchrush(&request).stdout);
+        assert!(
+            help.contains("Uso: fetchrush") && help.contains("Opções:") && help.contains("Mostra esta ajuda"),
+            "{help}"
+        );
+    }
 }
 
 #[test]
