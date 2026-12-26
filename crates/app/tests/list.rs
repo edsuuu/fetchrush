@@ -358,7 +358,7 @@ fn choosing_an_order_sorts_and_the_filter_leaves_no_hidden_selection() {
     let order = |window: &mut Window, choice: &str| {
         window.get_by_label_contains("Ordem: ").click();
         window.run();
-        window.get_by_label(choice).click();
+        window.get_by_role_and_label(Role::RadioButton, choice).click();
         window.run();
         first(window)
     };
