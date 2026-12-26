@@ -93,7 +93,7 @@ Os nomes e a marca `ok` vêm da saída dos comandos. Onde o comando é `cargo te
 | 8 | sem validador forte | **passou** | `cargo test --workspace` | `criterion_08_without_a_strong_validator_uses_one_connection_and_restarts_from_zero ... ok` |
 | 9 | só existe `.fetchrush` até o fim | **passou** | `cargo test --workspace` | `criterion_09_only_the_partial_exists_until_the_end ... ok` |
 | 10 | nome ocupado vira `nome (1).ext` | **passou** | `cargo test --workspace` e `fetchrush download` duas vezes na mesma pasta | `criterion_10_taken_name_becomes_name_1 ... ok`; `criterion_10_name_taken_during_the_download_is_not_overwritten ... ok`; na pasta: `example (1).bin` e `example.bin` |
-| 11 | 8 conexões em até 1/4 do tempo de 1 | **passou** | `cargo test --workspace` | `criterion_11_eight_connections_are_4_times_faster_than_one ... ok`. `cargo xtask measure`, em release, no macOS em 24/12/2026: 4,30 s com 8 conexões e 32,51 s com 1, 7,57 vezes. É a medida publicada |
+| 11 | 8 conexões em até 1/4 do tempo de 1 | **passou** | `cargo test --workspace` | `criterion_11_eight_connections_are_4_times_faster_than_one ... ok`: 32 s com 1 conexão e 4 s com 8, contados no servidor de teste, sem o relógio do computador. `cargo xtask measure`, em release, no macOS em 24/12/2026: 4,30 s com 8 conexões e 32,51 s com 1, 7,57 vezes. É a medida publicada |
 | 12 | divisão dinâmica | **passou** | `cargo test --workspace` | `criterion_12_free_connection_takes_the_last_half_of_the_late_segment ... ok` |
 | 13 | limite global, mudado durante o download | **passou** | `cargo test --workspace` | `criterion_13_global_limit_applies_to_the_sum_and_changes_at_once ... ok` |
 | 14 | teto de conexões e 429/503 | **passou** | `cargo test --workspace` | `criterion_14_the_server_never_sees_extra_connections ... ok`; `criterion_14_server_refusing_extra_connections_goes_on_with_the_working_ones ... ok` |
@@ -229,13 +229,49 @@ Todas em `site/media/` e carregadas pela página. Imagens e vídeo foram refeito
 
 O vídeo foi visto, um quadro a cada 4 s. A Gravação de Tela não está liberada neste computador: não há vídeo da janela real.
 
+## Testes de tempo no Windows
+
+Sete testes caíam de vez em quando no `windows-latest`, e um deles também no `ubuntu-latest`. Um oitavo apareceu na medição. O motivo de cada conserto está em `docs/decisions.md`.
+
+| Teste | Causa | De quem era |
+|---|---|---|
+| `rule_i1` e `rule_i5` | O andamento conta o que está no disco. Com o disco parado, a rede trazia o resto do arquivo, e ele acabava antes da pausa | do teste |
+| `criterion_11` | Media com o relógio um tempo que incluía o disco do computador do GitHub | do teste, agravado pelo produto |
+| `criterion_13_global` e `criterion_13_pausing` | O diário a cada 50 ms parava o escritor, e a velocidade medida era a do disco. No primeiro, a janela de 12 s ainda era curta para blocos de 408 KiB | do teste, agravado pelo produto |
+| `criterion_24_ctrl_c_with_the_file_just_completed` | O processo às vezes saía antes de o Ctrl-C chegar | do teste |
+| `busy_port_becomes_a_warning` | A janela anunciava a porta nova antes da resposta que fecha os Ajustes: um clique rápido em "Ajustes" se perdia | **do produto**, em todos os sistemas |
+| `criterion_14_refusal_before_the_first_206` | Cada trecho que acaba espera o disco. Na rodada mais lenta medida isso foi 8,28 dos 8,78 s | do teste |
+
+O agravante era um **defeito do produto no Windows**: o arquivo grande não nascia esparso, e o primeiro bloco do último trecho fazia o NTFS escrever zeros em tudo que vem antes. Em 1 GiB, escrever a 7/8 do arquivo levou 5,16 s mais 2,1 s de gravação; com o arquivo esparso, 95 µs mais 41 ms (execução [51998198565](https://github.com/edsuuu/fetchrush/actions/runs/51998198565)).
+
+Falhas em três matrizes de 20 computadores `windows-latest`, com os binários de antes e de depois se revezando no mesmo computador: execuções [52001145099](https://github.com/edsuuu/fetchrush/actions/runs/52001145099), [52005751483](https://github.com/edsuuu/fetchrush/actions/runs/52005751483) e [52009738245](https://github.com/edsuuu/fetchrush/actions/runs/52009738245). "Normal" é o binário de teste inteiro, como no `ci`; as outras colunas têm outro programa ocupando o disco ou o processador.
+
+| Teste | Normal, antes | Disco ocupado, antes | Processador ocupado, antes | Depois, em tudo |
+|---|---|---|---|---|
+| `rule_i1` | 0 de 120 | 15 de 120 | | 0 de 240 |
+| `rule_i5` | 1 de 120 | 5 de 120 | | 0 de 240 |
+| `criterion_11` | 1 de 120 | 11 de 120 | | 0 de 240 |
+| `criterion_13_global` | 4 de 120 | 24 de 120 | | 0 de 240 |
+| `criterion_13_pausing` | 3 de 120 | 4 de 120 | | 0 de 240 |
+| `criterion_24` | 0 de 120 | 0 de 120 | 6 de 380 | 0 de 620 |
+| `busy_port` | 36 de 720 | 0 de 280 | 15 de 380 | 1 de 1.380 |
+
+- **A falha de `busy_port` depois do conserto** foi na primeira matriz: a porta solta ia para o servidor de outro teste. Com a porta 4750 foram 0 de 1.060. O conserto do `bridge.rs` só estava na terceira, com 0 de 500.
+- **`criterion_13_global` ainda caiu 2 vezes em 300** em outra medição, a [52012679327](https://github.com/edsuuu/fetchrush/actions/runs/52012679327), já sem a espera do disco. Foi daí que saiu a média de 24 s.
+- **`criterion_14` caiu 2 vezes em 120 antes, 1 em 80 depois** do conserto dos outros, e uma no `ci` [52010475066](https://github.com/edsuuu/fetchrush/actions/runs/52010475066).
+- **No código final**, a suíte `network` inteira rodou 300 vezes no Windows sem nenhuma falha, na execução [52016505072](https://github.com/edsuuu/fetchrush/actions/runs/52016505072). O limite de 0,5 MiB/s ficou entre 0,465 e 0,517. Ela aparece vermelha por outro job: tirei também a regra que solta o trecho de uma conexão recusada, e `criterion_14_refusal_before_the_first_206` continuou passando, porque outra conexão assume o trecho do mesmo jeito.
+- **O preço:** `criterion_13_global` leva 12 s a mais, e a suíte `network` passou de uns 33 para 43 s.
+- **Cada teste cai quando a regra sai do produto.** Tirei uma regra por vez, com o teste passando antes: retomada do zero, sétima conexão como teto, limite global ignorado, mudança de limite ignorada, Ctrl-C que sai com 130 ou larga o lote, porta que não muda, porta anunciada antes da resposta, token à mostra, arquivo sem a marca de esparso, e quem espera o `Retry-After` sem ninguém assumir o trecho.
+
+Não testado: disco rígido de verdade, `fsutil` numa conta sem administrador (só com `runas /trustlevel`, que tira o direito mas não troca a conta) e Windows fora do GitHub.
+
 ## Continuam abertos
 
 1. **Falta o teste da janela com o `appassert`.**
 2. **Ninguém abriu a janela no Windows nem no Linux.** Neles a prova é a dos testes automáticos.
 3. **Leitor de tela não foi usado**, nem na janela nova nem na página.
 4. **Fora da API, ainda há erro na língua do sistema.** Os avisos da janela que não falam de um download (lista que não abre ou não grava, pasta que não abre) e as mensagens do `fetchrush serve` sobre cada download saem com o texto técnico.
-5. **Sete testes caem de vez em quando no `windows-latest`**, e um deles também caiu uma vez no `ubuntu-latest`. Na `main`, a única execução do mesmo dia passou inteira. São `rule_i1` e `rule_i5`, que caíram juntos quatro vezes, `criterion_11`, dois `criterion_13` e um `criterion_24`, uma vez cada, e `busy_port_becomes_a_warning_and_changing_the_port_fixes_it`, uma vez em cada sistema. Os seis primeiros medem ritmo ou apostam corrida com o processo, e o computador do GitHub variou muito: os mesmos 8 testes de `properties` levaram 12,7 s numa execução e 35,4 s em outra. No sétimo, o rodapé avisa que a porta abriu antes de os ajustes fecharem, e o teste aperta "Ajustes" cedo demais. Eles são tratados em outra branch.
+5. **`page_on_resume_or_midway_keeps_the_progress` pode ter a mesma fraqueza dos testes de tempo.** Ele também espera o andamento do disco com a rede solta. Não caiu em nenhuma rodada, e não foi mexido. Os oito que caíam estão em "Testes de tempo no Windows".
 6. **`cargo run -p` compila de novo depois do `cargo build --release`.**
 
 ## Caminhos, segredos, autores e temporários
