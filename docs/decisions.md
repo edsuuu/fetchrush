@@ -116,7 +116,7 @@ Onde a correção adotada difere da sugerida, e por quê:
 | Repetir um `download` de vários endereços | Se algum deles parou no meio (Ctrl-C, erro ou morte do processo), o que já está inteiro na pasta não é baixado de novo: só aparece o caminho. Inteiro quer dizer mesmo endereço, mesma pasta e arquivo no lugar com o tamanho registrado; o conteúdo não é conferido. Com nada pendente, é um pedido novo e sai `nome (1).ext`, como com um endereço só. A outra saída, dizer no Ctrl-C quais faltam, não serviria para o lote que falhou nem para quem repete o comando do histórico |
 | Ctrl-C quando o arquivo acabou de ficar pronto | Se era o último, o código é 0, porque não falta nada. Se não era, o seguinte entra na lista como pausado, para a repetição saber que o lote parou ali |
 | `--connections` | Sem a opção, vale o número dos ajustes, o mesmo da janela |
-| Argumento errado | Uma linha `erro: ...; veja fetchrush --help`, código 2. Ajuda e versão saem como o `clap` as escreve, em inglês. No `download` e no `add`, um endereço malformado recusa o comando inteiro, antes de qualquer download |
+| Argumento errado | Uma linha `erro: ...; veja fetchrush --help`, código 2. A ajuda sai em português (ver "Ajuda em português"). No `download` e no `add`, um endereço malformado recusa o comando inteiro, antes de qualquer download |
 | Saída fechada por quem lê | A linha de comando não usa `println!` nem `eprintln!` (o `clippy` recusa): o download segue mesmo com `\| head` |
 | Mensagem com a trava ocupada | Igual para todos os comandos e sem sugerir `fetchrush add`, que enquanto não há API também sai com código 3. A sugestão entra com a API (T6) |
 | Ctrl-C | No `download`, o download fica "pausado" e o código é 130. No `serve`, o que estava andando fica "na fila", volta sozinho na próxima abertura e o código é 0; com `--until-done`, 130. `SIGTERM` não é tratado: mata o processo e o diário retoma |
@@ -308,3 +308,15 @@ Tomadas no planejamento, sem aprovação humana. O que falta: provar o Ctrl-C no
 | `page.yml` também roda em PR que mexa na página | O job já rodava em PR dentro do `ci.yml`; sem isso, a mudança de quem contribui ficaria sem teste |
 | O teste rola até o vídeo da página antes de tocá-lo | O WebKit do Linux não anda o vídeo que está fora da tela: numa sonda no CI, o mesmo arquivo tocou à vista e ficou em 0 s com 3000 px acima dele. Quem visita clica no vídeo que está vendo; a página não mudou |
 | Os testes que contam conexões ao mesmo tempo por HTTPS dão uma taxa ao servidor | Sem taxa, ele entregava a primeira parte inteira ao buffer do sistema antes de a segunda conexão chegar, e a contagem dependia da sorte: `options.rs` contou 1 em vez de 2 no Linux na segunda execução. O critério 27 tinha a mesma falha |
+
+### Ajuda em português (etapa 2)
+
+| Decisão | Motivo |
+|---|---|
+| Uma função, `in_portuguese`, passa por todos os comandos e troca os títulos, o molde e o `-h` | O `clap` não tem tradução nem repassa o molde aos comandos de dentro. Comando novo já nasce traduzido. Trocar palavras no texto pronto pegaria também o que a pessoa escreveu |
+| A linha "Uso:" de cada comando é escrita à mão, com `override_usage` | O `[OPTIONS]` é fixo no `clap`. Quem mudar os argumentos de um comando muda essa linha também |
+| O que vai depois da opção também em português: `<PASTA>`, `<N>`, `<TAXA>`, `<ARQUIVO>`, `<NOME>`, `<PORTA>` | É texto de tela, e o README já escrevia assim. O nome da opção continua em inglês, e os erros que citam a opção acompanham |
+| O valor padrão vai na descrição ("Sem isto, a pasta atual") | O `[default: .]` é fixo em inglês |
+| `fetchrush help` continua existindo | Desligar seria mais curto, mas tiraria um comando que já funcionava |
+| A ajuda do `fetchrush-faults` e do `cargo xtask` fica como está | São ferramentas de quem desenvolve |
+| A busca de nomes em português é um comando escrito em `docs/validation.md`, e não um teste | Lista de radicais acusa palavra inglesa parecida; num teste, viraria falha à toa |

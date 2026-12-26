@@ -89,11 +89,32 @@ Valem mais que o plano e não estão nos 40 critérios.
 
 ### Nomes em inglês
 
-Um roteiro descartável leu os arquivos de código do repositório (`git ls-files`), tirou comentários e textos entre aspas, separou cada identificador, chave e nome de arquivo em palavras e comparou com `/usr/share/dict/words`, o dicionário de inglês do macOS.
+Rodado em 25/12/2026, na raiz do repositório. Lê os arquivos de código versionados, tira comentários e textos entre aspas (e o texto corrido do HTML, os `name:` dos workflows e as expressões regulares dos testes, que citam mensagens) e mostra cada identificador com acento ou com um radical do código antigo. A última linha faz o mesmo com o nome de todos os arquivos.
 
-- @SCAN@
-- Nenhuma palavra com acento.
-- Palavras que existem nas duas línguas foram conferidas à parte, com 70 termos do código antigo: sobraram `total`, `final`, `data`, `media`, `video` e `base`, usadas em inglês.
+```sh
+PT='baix|fila|trecho|pasta|arquiv|lista|estado|diario|tamanho|veloc|conex|servid|limite([^d]|$)|agenda|categoria|ajuste|tela|janela|botao|linha|coluna|pausa|retom|puxa'
+git ls-files '*.rs' '*.ts' '*.js' '*.toml' '*.yml' '*.html' '*.css' | PT="$PT" xargs perl -CSD -0777 -ne '
+  $one = $ARGV =~ /\.rs$/ ? qr/\x27(?:\\.|[^\x27\\\n])\x27/ : qr/\x27(?:\\.|[^\x27\\\n])*\x27|\(\/[^\n]*?\/\w*\)/;
+  s{\br(#*)".*?"\1|//[^\n]*|/\*.*?\*/|<!--.*?-->|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|$one}{ }gs;
+  s{(^|\s)#[^\n]*|\b(name|description): [^\n]*}{ }g if $ARGV =~ /\.(toml|yml)$/;
+  s{>[^<]*}{>}g if $ARGV =~ /\.html$/;
+  while (/[^\W\d][\w-]*/g) { $total++; print "$ARGV: $&\n" if $& =~ /[^\x00-\x7f]|$ENV{PT}/i }
+  END { print "identificadores lidos: $total\n" }'
+git -c core.quotepath=off ls-files | LC_ALL=C grep -iE "[^ -~]|$PT" || echo "nomes de arquivo: nada"
+```
+
+Saída:
+
+```
+identificadores lidos: 62186
+nomes de arquivo: nada
+```
+
+- Nenhum identificador nem arquivo a renomear. Nada foi trocado nesta rodada.
+- Conferência de que a busca enxerga: com `PT='segment(o|s)'` ela lista `segments` em `crates/engine/src/domain/segments.rs` e em outros arquivos.
+- `limite` não conta quando vem seguido de `d`, por causa de `limited` e `unlimited`.
+- `${...}` dentro de texto entre crases sai junto com o texto.
+- As palavras que não estão em `/usr/share/dict/words` (cerca de 600, contando plurais, siglas e nomes de biblioteca) foram lidas à parte: nenhuma em português.
 - `git grep -il puxa` devolve só `docs/decisions.md` e este arquivo, que contam a troca.
 
 ## Defeito corrigido
@@ -105,6 +126,38 @@ Um roteiro descartável leu os arquivos de código do repositório (`git ls-file
 | `dropped_connections_stop_saying_downloading_right_away` | falhou: `passou do prazo do teste` | ok |
 | `mute_connections_stop_saying_downloading_before_the_silence_deadline` | falhou: `passou do prazo do teste` | ok |
 | `single_stream_waiting_to_restart_does_not_say_downloading` | falhou: `passou do prazo do teste` | ok |
+
+Os três rodaram de novo em 25/12/2026, com a correção: ok. Na janela, `stalled_download_says_connecting_and_keeps_the_progress_in_sight` (`crates/app/tests/list.rs`) afirma que a linha diz "conectando", com a porcentagem à vista, e o detalhe, "esperando o servidor responder".
+
+**Prova de mão, 25/12/2026.** Binários de `cargo build`, numa pasta de `mktemp -d /private/tmp/fetchrush-XXXXXX`, com `FETCHRUSH_DIR` dentro dela:
+
+```sh
+fetchrush-faults --size 64 --rate 1024        # porta 4759
+fetchrush serve --port 4751
+fetchrush add http://127.0.0.1:4759/example.bin -o downloads
+kill PID_DO_FAULTS                            # aos 3 s
+fetchrush list                                # uma vez por segundo, 8 vezes
+fetchrush-faults --size 64 --rate 1024        # de volta
+```
+
+| Momento | `fetchrush list` |
+|---|---|
+| antes da queda | `1  baixando    35% de 64,0 MiB     example.bin` |
+| as 8 consultas depois da queda, da primeira à última | `1  conectando  35% de 64,0 MiB     example.bin` |
+| cerca de 14 s depois da volta | `1  concluído   100% de 64,0 MiB    example.bin` |
+
+SHA-256 do servidor e do arquivo: `fad3a28c49030ede8d0614b2b6d7b670cc38bcdb5ba779d3ce1a56f278abc8f3`. O `serve` saiu com código 0 no Ctrl-C.
+
+## Suíte inteira em 25/12/2026
+
+macOS ARM64: `cargo test -j 4 --workspace --locked`, código 0, **264 passaram, 0 falharam, 3 ignorados** (os longos, que o CI roda à parte). `cargo clippy -j 4 --workspace --all-targets --locked -- -D warnings` e `cargo fmt --check`, código 0.
+
+| Crate | Passaram, por binário de teste |
+|---|---|
+| `fetchrush-app` | unidade 20, `flow` 7, `frame` 0 (1 ignorado), `images` 14, `list` 18, `screens` 9, `walkthrough` 1 |
+| `fetchrush-cli` | unidade 2, `api_cli` 7, `cli` 12, `kill` 8 (1 ignorado), `options` 1 |
+| `fetchrush-engine` | unidade 46, `api` 12, `chaos` 0 (1 ignorado), `integrity` 37, `network` 22, `properties` 8, `service` 23 |
+| `fetchrush-faults` | unidade 1, `modes` 16 |
 
 ## Outras conferências
 
@@ -130,14 +183,13 @@ O vídeo foi visto, um quadro a cada 4 s. A Gravação de Tela não está libera
 ## Continuam abertos
 
 1. **Falta o teste da janela com o `appassert`.**
-2. **Ajuda da linha de comando meio em inglês.** `fetchrush --help` mostra `Usage:`, `Commands:`, `Options:`, `Print help`.
-3. **`remove` com o Fetchrush aberto manda usar `add`.** Já está nas primeiras tarefas.
-4. **O motivo da rede sai com texto do sistema em inglês.** Obtido: `não foi possível falar com o servidor: Connection refused (os error 61)`.
-5. **No tema claro, o que falta baixar fica quase preto** (`#141414`) e chama mais que o laranja, na janela e na página. O contraste passa.
-6. **Pasta padrão diferente entre comandos.** `add` sem `-o` grava na pasta de downloads do sistema; `download` sem `-o`, na pasta atual. O README não diz.
-7. **`cargo run -p` compila de novo depois do `cargo build --release`.**
-8. **O teste de ordenação do repositório só clica "Nome".**
-9. **Dois commits do histórico têm `Co-Authored-By`** (`88b32a8` e `e2d0175`). O histórico não foi reescrito.
+2. **`remove` com o Fetchrush aberto manda usar `add`.** Já está nas primeiras tarefas.
+3. **O motivo da rede sai com texto do sistema em inglês.** Obtido: `não foi possível falar com o servidor: Connection refused (os error 61)`.
+4. **No tema claro, o que falta baixar fica quase preto** (`#141414`) e chama mais que o laranja, na janela e na página. O contraste passa.
+5. **Pasta padrão diferente entre comandos.** `add` sem `-o` grava na pasta de downloads do sistema; `download` sem `-o`, na pasta atual. O README não diz.
+6. **`cargo run -p` compila de novo depois do `cargo build --release`.**
+7. **O teste de ordenação do repositório só clica "Nome".**
+8. **Dois commits do histórico têm `Co-Authored-By`** (`88b32a8` e `e2d0175`). O histórico não foi reescrito.
 
 ## Caminhos, nomes, processos e temporários
 
