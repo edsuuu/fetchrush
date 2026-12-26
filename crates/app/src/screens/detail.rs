@@ -1,71 +1,53 @@
-//! O painel de um download: o arquivo inteiro como barra, e cada conexão enchendo o seu trecho.
+//! A faixa aberta: os dados do download e cada conexão enchendo o seu trecho.
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{
-    Align, Align2, Color32, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
-};
-use fetchrush_engine::Span;
+use eframe::egui::{Align, Color32, Layout, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo};
 use fetchrush_engine::domain::state::{Download, Status};
+use fetchrush_engine::{Span, readable_reason};
 
-use super::list::{receiving, shown_name, status_marker};
+use super::list::shown_name;
 use crate::bridge::{Listing, Request};
 use crate::components::{self, Weight, button, message, one_line};
-use crate::map::{self, Placement, Splits};
+use crate::map;
 use crate::pace::Pace;
 use crate::theme::{self, Tokens};
 use crate::{format, icons};
 
-const BAR_HEIGHT: f32 = 40.0;
-const CONNECTION_HEIGHT: f32 = 20.0;
+/// Quanto a faixa cresce quando abre.
+pub const HEIGHT: f32 = 232.0;
+const LINE: f32 = 24.0;
+/// Com esta altura, as oito conexões de fábrica aparecem sem rolar.
+const CONNECTION: f32 = 19.0;
+/// Daqui para cima cabem duas colunas de trechos.
+const TWO_COLUMNS: f32 = 520.0;
 
-pub fn draw(
-    ui: &mut Ui,
-    tokens: &Tokens,
-    splits: &mut Splits,
-    listing: &Listing,
-    download: &Download,
-    requests: &mut Vec<Request>,
-) {
+/// Desenha em `ui`, que já tem a altura da parte aberta.
+pub fn draw(ui: &mut Ui, tokens: &Tokens, listing: &Listing, download: &Download, requests: &mut Vec<Request>) {
     let pace = listing.paces.get(&download.id);
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = 12.0;
             actions(ui, tokens, download, requests);
-            ui.add_space(8.0);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                // Na grafia do disco: caixa alta faria dois arquivos diferentes parecerem o mesmo.
-                one_line(ui, &shown_name(download), theme::title(), tokens.text);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (state, rest) = sentence(listing, download, pace);
+                ui.label(RichText::new(state).font(theme::emphasis()).color(tokens.text));
+                one_line(ui, &rest, theme::body(), tokens.soft_text);
             });
         });
     });
-    ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        let (icon, color) = status_marker(download, tokens);
-        let (area, _) = ui.allocate_exact_size(Vec2::new(16.0, 18.0), Sense::hover());
-        components::draw_icon(ui, area.center(), icon, color);
-        let (state, rest) = sentence(listing, download, pace);
-        ui.label(RichText::new(state).font(theme::emphasis()).color(tokens.text));
-        one_line(ui, &rest, theme::body(), tokens.text_2);
-    });
-    ui.add_space(8.0);
-    let reduce_motion = listing.state.settings.reduce_motion;
-    file_bar(ui, tokens, splits, download, pace, reduce_motion);
-    ui.add_space(12.0);
+    ui.add_space(10.0);
 
     let spare = ui.available_rect_before_wrap();
-    let data_width = (spare.width() * 0.4).clamp(270.0, 460.0);
-    let divider = spare.right() - data_width;
-    let left = Rect::from_min_max(spare.min, pos2(divider - 24.0, spare.bottom()));
-    let right = Rect::from_min_max(pos2(divider, spare.top()), spare.max);
-    // Filhos soltos: o que não couber é cortado, em vez de esticar o painel sobre a lista.
+    let border = spare.left() + (spare.width() * 0.42).clamp(230.0, 480.0);
+    // Filhos soltos: o que não couber é cortado, em vez de esticar a faixa sobre as outras.
     let mut side = |area: Rect| {
         let mut side = ui.new_child(UiBuilder::new().max_rect(area));
         side.set_clip_rect(area.intersect(ui.clip_rect()));
         side
     };
-    explanation_and_connections(&mut side(left), tokens, download, pace);
-    facts(&mut side(right), tokens, listing, download);
+    facts(&mut side(spare.with_max_x(border)), tokens, listing, download);
+    explanation_and_connections(&mut side(spare.with_min_x(border + 32.0)), tokens, download, pace);
 }
 
 /// O que a pessoa mais provavelmente quer fazer agora, e a pasta quando ela já existe.
@@ -128,68 +110,20 @@ fn sentence(listing: &Listing, download: &Download, pace: Option<&Pace>) -> (&'s
     }
 }
 
-/// O arquivo inteiro, com o número de cada trecho em cima do ponto onde ele começa.
-fn file_bar(
-    ui: &mut Ui,
-    tokens: &Tokens,
-    splits: &mut Splits,
-    download: &Download,
-    pace: Option<&Pace>,
-    reduce_motion: bool,
-) {
-    let numbered = download.segments.len() > 1 && !matches!(download.status, Status::Completed { .. });
-    let (area, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0 + BAR_HEIGHT), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::ProgressIndicator, true, bar_name(download)));
-    if let Some(total) = download.total.filter(|total| *total > 0) {
-        let fraction = download.downloaded as f64 / total as f64;
-        ui.ctx().accesskit_node_builder(response.id, |node| node.set_numeric_value((fraction * 100.0).floor()));
-    }
-    let bar = Rect::from_min_max(pos2(area.left(), area.top() + 16.0), area.max);
-    let placement = Placement { area: bar, behind: tokens.background, cut_width: 3.0 };
-    map::draw(ui, tokens, splits, &placement, download, receiving(pace), reduce_motion);
-    let Some(total) = download.total.filter(|total| numbered && *total > 0) else { return };
-    let mut by_start: Vec<(usize, &Span)> = download.segments.iter().enumerate().collect();
-    by_start.sort_by_key(|(_, span)| span.start);
-    let mut free = area.left();
-    for (index, span) in by_start {
-        let x = area.left() + area.width() * (span.start as f32 / total as f32);
-        let color = if receiving(pace)(span) { tokens.text } else { tokens.text_2 };
-        let number = ui.painter().layout_no_wrap((index + 1).to_string(), theme::number(), color);
-        // Trecho estreito demais para o número fica sem ele: a lista embaixo tem todos.
-        if x + 2.0 < free || x + number.size().x > area.right() {
-            continue;
-        }
-        free = x + number.size().x + 6.0;
-        ui.painter().galley(pos2(x + 1.0, area.top() - 1.0), number, color);
-    }
-}
-
-fn bar_name(download: &Download) -> String {
-    let segments = match download.segments.len() {
-        0 | 1 => "1 trecho".to_owned(),
-        count => format!("{count} trechos"),
-    };
-    match download.total {
-        _ if matches!(download.status, Status::Completed { .. }) => "Arquivo inteiro".to_owned(),
-        Some(total) => format!("{segments}, {} baixado", format::percent(download.downloaded, total)),
-        None => format!("{} baixados, tamanho desconhecido", format::bytes(download.downloaded)),
-    }
-}
-
 fn explanation_and_connections(ui: &mut Ui, tokens: &Tokens, download: &Download, pace: Option<&Pace>) {
     ui.spacing_mut().item_spacing.y = 6.0;
     for warning in &download.warnings {
-        message(ui, icons::WARNING, tokens.orange_text, &format::sentence(&warning.to_string()));
+        message(ui, tokens, icons::WARNING, &format::sentence(&warning.to_string()));
     }
     if let Some(failure) = download.transient_failure() {
-        message(ui, icons::WARNING, tokens.orange_text, &format::sentence(failure));
+        message(ui, tokens, icons::WARNING, &format::sentence(&readable_reason(failure)));
     }
     let explain = |ui: &mut Ui, text: &str| {
-        ui.add(eframe::egui::Label::new(RichText::new(text).color(tokens.text_2)).wrap());
+        ui.add(eframe::egui::Label::new(RichText::new(text).color(tokens.soft_text)).wrap());
     };
     match &download.status {
         Status::Error { reason } => {
-            message(ui, icons::ERROR, tokens.error, &format::sentence(reason));
+            message(ui, tokens, icons::ERROR, &format::sentence(&readable_reason(reason)));
             let after = match (download.downloaded, download.resumes) {
                 (0, _) => "Tentar de novo começa do zero.",
                 (_, Some(true)) => "O que já baixou está guardado. Tentar de novo continua dali.",
@@ -241,19 +175,36 @@ fn connections(ui: &mut Ui, tokens: &Tokens, download: &Download, pace: Option<&
     if ready > 0 {
         summary.push_str(&format!(", {ready} {}", if ready == 1 { "pronto" } else { "prontos" }));
     }
-    ui.label(RichText::new(summary).font(theme::caption()).color(tokens.text_2));
+    ui.label(RichText::new(summary).font(theme::caption()).color(tokens.soft_text));
     ui.spacing_mut().item_spacing.y = 0.0;
+    // Sem isto cada linha teria a altura de um botão.
+    ui.spacing_mut().interact_size.y = CONNECTION;
+    let columns = if ui.available_width() >= TWO_COLUMNS { 2 } else { 1 };
     let scrollable = ScrollArea::vertical().id_salt(("connections", download.id)).auto_shrink([false, true]);
-    let output = scrollable.show_rows(ui, CONNECTION_HEIGHT, unfinished.len(), |ui, visible| {
-        for (index, span) in &unfinished[visible] {
-            connection(ui, tokens, download, index + 1, span, pace);
+    // Em ordem de leitura: o 2 fica ao lado do 1.
+    let output = scrollable.show_rows(ui, CONNECTION, unfinished.len().div_ceil(columns), |ui, visible| {
+        ui.spacing_mut().item_spacing.x = 24.0;
+        let width = (ui.available_width() - 8.0 - 24.0 * (columns - 1) as f32) / columns as f32;
+        for line in visible {
+            ui.horizontal(|ui| {
+                for (index, span) in unfinished.iter().skip(line * columns).take(columns) {
+                    connection(ui, tokens, download, width, (index + 1, span), pace);
+                }
+            });
         }
     });
     components::name_scroll(ui, output.id, "Rolar as conexões");
 }
 
-fn connection(ui: &mut Ui, tokens: &Tokens, download: &Download, number: usize, span: &Span, pace: Option<&Pace>) {
-    let (area, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), CONNECTION_HEIGHT), Sense::hover());
+fn connection(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    download: &Download,
+    width: f32,
+    (number, span): (usize, &Span),
+    pace: Option<&Pace>,
+) {
+    let (area, response) = ui.allocate_exact_size(Vec2::new(width, CONNECTION), Sense::hover());
     let rate = pace.and_then(|pace| pace.segments.get(&span.start)).copied().unwrap_or(0);
     let (finished, size) = (span.position - span.start, span.end - span.start);
     let status = match download.status {
@@ -268,27 +219,18 @@ fn connection(ui: &mut Ui, tokens: &Tokens, download: &Download, number: usize, 
             format!("Conexão {number}: {} de {}, {status}", format::percent(finished, size), format::bytes(size));
         WidgetInfo::labeled(Role::ListItem, true, name)
     });
-    let write = |x: f32, side: Align2, text: String, color: Color32| {
-        ui.painter().text(pos2(x, area.center().y), side, text, theme::number(), color);
+    let write = |right: f32, text: &str, color: Color32| {
+        let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::number(14.0), color);
+        components::centered_text(ui, right - galley.size().x, area, galley, color);
     };
-    write(area.left() + 16.0, Align2::RIGHT_CENTER, number.to_string(), tokens.text);
-    let status_width = 84.0;
-    let size_width = if area.width() > 420.0 { 150.0 } else { 0.0 };
-    let percent_width = 40.0;
-    let bar_end = area.right() - status_width - size_width - percent_width - 8.0;
-    let bar = Rect::from_min_max(pos2(area.left() + 26.0, area.center().y - 4.0), pos2(bar_end, area.center().y + 4.0));
-    ui.painter().rect_filled(bar, 1.0, tokens.track);
-    let filled = bar.width() * (finished as f64 / size.max(1) as f64) as f32;
+    write(area.left() + 18.0, &number.to_string(), tokens.text);
+    write(area.right(), &status, if rate > 0 { tokens.text } else { tokens.soft_text });
+    let bar_end = area.right() - 136.0;
+    write(bar_end + 44.0, &format::percent(finished, size), tokens.text);
+    let bar = Rect::from_x_y_ranges(area.left() + 28.0..=bar_end, area.center().y - 6.0..=area.center().y + 6.0);
     let color = map::segment_color(&download.status, tokens);
-    ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(filled, bar.height())), 1.0, color);
-    let percent_end = bar_end + percent_width;
-    write(percent_end, Align2::RIGHT_CENTER, format::percent(finished, size), tokens.text);
-    if size_width > 0.0 {
-        let text = format!("de {}", format::bytes(size));
-        write(percent_end + 8.0, Align2::LEFT_CENTER, text, tokens.text_2);
-    }
-    let color = if rate > 0 { tokens.text } else { tokens.text_2 };
-    write(area.right() - 4.0, Align2::RIGHT_CENTER, status, color);
+    let fraction = (finished as f64 / size.max(1) as f64) as f32;
+    map::draw_segment(ui, bar, color, fraction, map::missing(&download.status, span, pace));
 }
 
 fn facts(ui: &mut Ui, tokens: &Tokens, listing: &Listing, download: &Download) {
@@ -301,20 +243,23 @@ fn facts(ui: &mut Ui, tokens: &Tokens, listing: &Listing, download: &Download) {
     };
     let connections = download.connections.unwrap_or(listing.state.settings.connections);
     let rows = [
-        ("Endereço", download.url.clone(), theme::number()),
-        ("Pasta", folder.unwrap_or_else(|| "definida ao começar".to_owned()), theme::number()),
-        ("Servidor", resumed.to_owned(), theme::body()),
-        ("Conexões", format!("até {connections}"), theme::body()),
+        // Na grafia do disco: caixa alta faria dois arquivos diferentes parecerem o mesmo.
+        ("Nome", shown_name(download)),
+        ("Endereço", download.url.clone()),
+        ("Pasta", folder.unwrap_or_else(|| "definida ao começar".to_owned())),
+        ("Fila", download.queue.clone().unwrap_or_else(|| "nenhuma, começa na hora".to_owned())),
+        ("Servidor", resumed.to_owned()),
+        ("Conexões", format!("até {connections}")),
     ];
-    for (name, value, font) in rows {
-        ui.allocate_ui(Vec2::new(ui.available_width(), 22.0), |ui| {
-            ui.set_height(22.0);
+    for (name, value) in rows {
+        ui.allocate_ui(Vec2::new(ui.available_width(), LINE), |ui| {
+            ui.set_height(LINE);
             ui.horizontal_centered(|ui| {
-                ui.allocate_ui(Vec2::new(76.0, 22.0), |ui| {
-                    ui.set_width(76.0);
-                    ui.label(RichText::new(name).color(tokens.text_2));
+                ui.allocate_ui(Vec2::new(84.0, LINE), |ui| {
+                    ui.set_width(84.0);
+                    ui.label(RichText::new(name).color(tokens.soft_text));
                 });
-                one_line(ui, &value, font, tokens.text);
+                one_line(ui, &value, theme::body(), tokens.text);
             });
         });
     }

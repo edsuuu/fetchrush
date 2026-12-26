@@ -65,6 +65,81 @@ impl Error {
     }
 }
 
+/// Do texto do sistema, do `hyper` e do `rustls` para o português. Os números são os do macOS, do Linux
+/// e do Windows, onde a frase muda com o idioma do sistema.
+const NETWORK_REASONS: [(&[&str], &str); 6] = [
+    (&["connection refused", "os error 61)", "os error 111)", "os error 10061)"], "o servidor recusou a conexão"),
+    (
+        &["timed out", "deadline has elapsed", "os error 60)", "os error 110)", "os error 10060)"],
+        "o servidor demorou demais para responder",
+    ),
+    (
+        &["lookup address", "nodename nor servname", "name resolution", "os error 11001)", "os error 11004)"],
+        "o endereço do servidor não foi encontrado",
+    ),
+    (
+        &[
+            "unreachable",
+            "network is down",
+            "no route to host",
+            "os error 10050)",
+            "os error 10051)",
+            "os error 10065)",
+        ],
+        "a rede está fora do ar ou não chega ao servidor",
+    ),
+    (
+        &[
+            "reset",
+            "broken pipe",
+            "aborted",
+            "connection closed",
+            "end of file",
+            "eof",
+            "error reading a body",
+            "os error 10053)",
+            "os error 10054)",
+        ],
+        "a conexão caiu antes do fim",
+    ),
+    (&[], "a conexão falhou"),
+];
+const SECURITY_REASONS: [(&[&str], &str); 4] = [
+    (&["expired"], "o certificado do servidor venceu"),
+    (&["notvalidforname", "not valid for name"], "o certificado do servidor é de outro endereço"),
+    (&["certificate", "unknownissuer"], "o certificado do servidor não é de confiança"),
+    (&[], "o servidor e o Fetchrush não se entenderam"),
+];
+/// Os números são só os do Windows. "Input/output error" vem antes: fora dele, é o número 5.
+const DISK_REASONS: [(&[&str], &str); 7] = [
+    (&["input/output error"], "o disco não respondeu direito"),
+    (&["no space left", "quota", "os error 112)"], "não há espaço livre"),
+    (&["permission denied", "not permitted", "os error 5)"], "o sistema não deu permissão"),
+    (&["read-only", "os error 19)"], "o disco só aceita leitura"),
+    (&["no such file", "os error 2)", "os error 3)"], "a pasta ou o arquivo não existe"),
+    (&["os error 32)", "os error 33)"], "outro programa está usando o arquivo"),
+    (&[], "a leitura ou a gravação falhou"),
+];
+const REQUEST_REASONS: [(&[&str], &str); 1] = [(&[], "o endereço ou a configuração de rede não serve")];
+
+/// O motivo como a pessoa lê. O texto técnico, em inglês, fica como veio no `state.json` e no
+/// `list --json`: só a tela e o terminal passam por aqui.
+pub fn readable_reason(reason: &str) -> String {
+    let Some((what, technical)) = reason.split_once(": ") else { return reason.to_owned() };
+    let known: &[(&[&str], &str)] = match what {
+        "não foi possível falar com o servidor" => &NETWORK_REASONS,
+        "a conexão segura foi recusada" => &SECURITY_REASONS,
+        "não foi possível fazer o pedido" => &REQUEST_REASONS,
+        // O do `check_folder` já nasce em português e diz o que fazer.
+        "disco" if !technical.starts_with("a pasta ") => &DISK_REASONS,
+        _ => return reason.to_owned(),
+    };
+    let technical = technical.to_lowercase();
+    let matches = |fragments: &[&str]| fragments.is_empty() || fragments.iter().any(|one| technical.contains(one));
+    let cause = known.iter().find(|(fragments, _)| matches(fragments));
+    cause.map_or_else(|| reason.to_owned(), |(_, cause)| format!("{what}: {cause}"))
+}
+
 /// Tipos de arquivo que vão para uma pasta própria.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Category {
@@ -329,6 +404,62 @@ mod tests {
         let in_ms = [500, 1000, 2000, 4000, 8000, 16_000, 30_000].map(Some);
         assert_eq!(waits[..7], in_ms);
         assert_eq!(waits[7], None);
+    }
+
+    #[test]
+    fn system_reason_becomes_portuguese_on_the_three_systems() {
+        let network = [
+            ("Connection refused (os error 61)", "recusou"),
+            ("Connection refused (os error 111)", "recusou"),
+            ("Nenhuma conexão pôde ser feita (os error 10061)", "recusou"),
+            ("operation timed out", "demorou"),
+            ("Operation timed out (os error 60)", "demorou"),
+            (
+                "failed to lookup address information: nodename nor servname provided, or not known",
+                "não foi encontrado",
+            ),
+            ("failed to lookup address information: Temporary failure in name resolution", "não foi encontrado"),
+            ("Este host não é conhecido. (os error 11001)", "não foi encontrado"),
+            ("Network is unreachable (os error 101)", "fora do ar"),
+            ("Connection reset by peer (os error 104)", "caiu"),
+            ("connection closed before message completed", "caiu"),
+            ("something nobody has seen yet", "a conexão falhou"),
+        ];
+        for (technical, expected) in network {
+            let stored = Error::Network(technical.to_owned()).to_string();
+            let shown = readable_reason(&stored);
+            assert!(shown.starts_with("não foi possível falar com o servidor: "), "{shown}");
+            assert!(shown.contains(expected) && !shown.contains(technical), "{technical}: {shown}");
+        }
+        let certificate = Error::Security("invalid peer certificate: UnknownIssuer".to_owned()).to_string();
+        assert_eq!(
+            readable_reason(&certificate),
+            "a conexão segura foi recusada: o certificado do servidor não é de confiança"
+        );
+        let disk = [
+            ("Input/output error (os error 5)", "não respondeu"),
+            ("Acesso negado. (os error 5)", "permissão"),
+            ("Permission denied (os error 13)", "permissão"),
+            ("No space left on device (os error 28)", "espaço"),
+            ("Espaço insuficiente no disco. (os error 112)", "espaço"),
+            ("Read-only file system (os error 30)", "só aceita leitura"),
+            ("No such file or directory (os error 2)", "não existe"),
+            ("expected value at line 1 column 1", "falhou"),
+        ];
+        for (technical, expected) in disk {
+            let shown = readable_reason(&Error::from(io::Error::other(technical)).to_string());
+            assert!(shown.starts_with("disco: ") && shown.contains(expected), "{technical}: {shown}");
+            assert!(!shown.contains(technical), "{shown}");
+        }
+        assert_eq!(
+            readable_reason("não foi possível fazer o pedido: relative URL without a base"),
+            "não foi possível fazer o pedido: o endereço ou a configuração de rede não serve"
+        );
+        let offline = Error::from(io::Error::other("a pasta /Volumes/Fotos não está acessível; reconecte o disco"));
+        assert_eq!(readable_reason(&offline.to_string()), offline.to_string());
+        for already in [Error::Page, Error::Http(503), Error::Address("falta o servidor")] {
+            assert_eq!(readable_reason(&already.to_string()), already.to_string());
+        }
     }
 
     #[test]

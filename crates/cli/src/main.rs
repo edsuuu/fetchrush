@@ -18,7 +18,7 @@ use std::time::Duration;
 use clap::error::{ContextKind, ErrorKind};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use fetchrush_engine::domain::state::{Download, MAIN_QUEUE, Status, Timings};
-use fetchrush_engine::{CONNECTIONS, Error, NewDownload, Service, Url};
+use fetchrush_engine::{CONNECTIONS, Error, NewDownload, Service, Url, readable_reason};
 
 /// A pasta de dados está com outra instância.
 const BUSY: u8 = 3;
@@ -251,12 +251,13 @@ async fn execute(command: Command) -> Result<ExitCode, Error> {
     }
 }
 
-/// Ninguém espera e ninguém escreve: `add` e `list` pedem a quem está com a pasta.
+/// Ninguém espera e ninguém escreve: `add`, `list` e `remove` pedem a quem está com a pasta.
 async fn when_busy(command: Command, data: &Path) -> Result<ExitCode, Error> {
     match command {
         Command::Add { urls, queue, folder } => remote::add(data, &urls, &queue, folder).await,
         Command::List { json } => remote::list(data, json).await,
-        Command::Download { .. } | Command::Remove { .. } | Command::Serve { .. } => {
+        Command::Remove { id, delete_partial } => remote::remove(data, id, delete_partial).await,
+        Command::Download { .. } | Command::Serve { .. } => {
             let reason = Error::Busy;
             warn(&format!("erro: {reason}; use `fetchrush add <URL>` ou feche a outra instância"));
             Ok(ExitCode::from(BUSY))
@@ -317,7 +318,7 @@ async fn download(service: &Service, requests: Vec<NewDownload>, json: bool) -> 
                     break;
                 }
                 Status::Error { reason } => {
-                    warn(&format!("erro: {reason}"));
+                    warn(&format!("erro: {}", readable_reason(&reason)));
                     code = ExitCode::FAILURE;
                     break;
                 }
@@ -403,10 +404,10 @@ fn line(download: &Download) -> String {
         line.push_str("  (não retoma)");
     }
     if let Status::Error { reason } = &download.status {
-        line.push_str(&format!("  ({reason})"));
+        line.push_str(&format!("  ({})", readable_reason(reason)));
     }
     if let Some(failure) = download.transient_failure() {
-        line.push_str(&format!("  ({failure}; o Fetchrush tenta de novo sozinho)"));
+        line.push_str(&format!("  ({}; o Fetchrush tenta de novo sozinho)", readable_reason(failure)));
     }
     line
 }
@@ -432,5 +433,22 @@ mod tests {
     fn connections_range_from_1_to_16() {
         assert_eq!((parse_connections("1"), parse_connections("16")), (Ok(1), Ok(16)));
         assert!(["0", "17", "-1", "x"].iter().all(|text| parse_connections(text).is_err()));
+    }
+    #[test]
+    fn list_line_is_in_portuguese_and_the_technical_reason_stays_in_json() {
+        let stored = "não foi possível falar com o servidor: Connection refused (os error 61)";
+        let download = |status: serde_json::Value, failure: Option<&str>| -> Download {
+            let json = serde_json::json!({
+                "id": 1, "url": "http://127.0.0.1:9/a.bin", "status": status, "failure": failure,
+                "downloaded": 0, "segments": [], "warnings": [],
+            });
+            serde_json::from_value(json).unwrap()
+        };
+        let stopped = download(serde_json::json!({ "type": "error", "reason": stored }), None);
+        let waiting = download(serde_json::json!({ "type": "queued" }), Some(stored));
+        for shown in [line(&stopped), line(&waiting)] {
+            assert!(shown.contains("o servidor recusou a conexão") && !shown.contains("refused"), "{shown}");
+        }
+        assert!(serde_json::to_string(&waiting).unwrap().contains(stored));
     }
 }

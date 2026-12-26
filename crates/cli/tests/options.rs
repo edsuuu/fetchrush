@@ -33,7 +33,7 @@ fn downloads_with_authority_limit_and_connections_and_refuses_without_the_author
 
     assert_eq!(refused.status.code(), Some(1));
     let reason = String::from_utf8(refused.stderr).unwrap();
-    assert!(reason.starts_with("erro: a conexão segura foi recusada: ") && reason.lines().count() == 1, "{reason}");
+    assert_eq!(reason, "erro: a conexão segura foi recusada: o certificado do servidor não é de confiança\n");
     assert!(downloaded.status.success(), "{}", String::from_utf8_lossy(&downloaded.stderr));
     assert!(fs::read(root.path().join("destination/data.bin")).unwrap() == content[..]);
     assert!(began.elapsed() > Duration::from_millis(1500), "4 MiB a 2 MiB/s");

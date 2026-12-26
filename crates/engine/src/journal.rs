@@ -130,9 +130,7 @@ impl Journal {
     pub(crate) fn check_folder(&self) -> io::Result<()> {
         fs::metadata(&self.folder).map(drop).map_err(|error| {
             let folder = self.folder.display();
-            let text = format!(
-                "a pasta {folder} não está acessível ({error}); reconecte o disco ou, se ela foi apagada, recrie"
-            );
+            let text = format!("a pasta {folder} não está acessível; reconecte o disco ou, se ela foi apagada, recrie");
             io::Error::new(error.kind(), text)
         })
     }

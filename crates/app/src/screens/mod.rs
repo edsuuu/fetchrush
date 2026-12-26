@@ -1,6 +1,7 @@
 //! A janela por dentro: função do `Board` que devolve `Request`s. Não toca disco nem rede.
 
 mod add;
+mod agenda;
 mod categories;
 mod detail;
 mod dialog;
@@ -10,26 +11,25 @@ mod remove;
 mod settings;
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::containers::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
-    Align, CentralPanel, Context, Event, FocusDirection, Frame, Key, Layout, Margin, Modifiers, Panel, RichText,
-    ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2,
+    Align, CentralPanel, Context, Event, FocusDirection, Frame, Key, Layout, Margin, Modifiers, Panel, Popup, Rect,
+    RichText, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
 };
 use fetchrush_engine::Category;
 use fetchrush_engine::domain::state::{Download, Queue, Settings, Status, Theme};
 
 use crate::bridge::{ApiStatus, Board, List, Listing, Request};
-use crate::components::{self, Tab, Weight, button, icon_button, tab};
-use crate::map::Splits;
+use crate::components::{self, Tab, Weight, button, icon_button, option, tab};
+use crate::map::{self, Splits};
 use crate::theme::{self, HEIGHT, Tokens};
 use crate::{format, icons};
 use add::Add;
 use categories::Categories;
-use list::{Filter, Row, Selection, Sorting};
+use list::{COLUMNS, Filter, Group, LANE, MARGIN, Row, Selection, Sorting};
 use queues::Queues;
 
-/// Abaixo disto a lateral mostra só ícone e conta, para o nome do arquivo caber.
-const WIDE_WINDOW: f32 = 1000.0;
+/// Abaixo disto as ações de configurar mostram só o ícone e a agenda estreita, para o nome caber.
+const WIDE_WINDOW: f32 = 1080.0;
 
 enum Dialog {
     Add(Add),
@@ -65,8 +65,17 @@ struct View {
     key: Option<(u64, Filter, Sorting)>,
     positions: Vec<usize>,
     ids: Vec<u64>,
-    /// Um por item da lateral, na ordem de `filters`.
-    counts: Vec<usize>,
+    counts: Counts,
+}
+
+/// Quantos downloads cada filtro mostra.
+#[derive(Default)]
+struct Counts {
+    all: usize,
+    /// Na ordem de `Group::ALL`, dentro da aba e da fila escolhidas.
+    groups: Vec<usize>,
+    categories: Vec<usize>,
+    queues: Vec<usize>,
 }
 
 #[derive(Default)]
@@ -86,12 +95,19 @@ fn can_resume(download: &Download) -> bool {
     matches!(download.status, Status::Paused | Status::Error { .. }) || download.transient_failure().is_some()
 }
 
-/// Os itens da lateral, na ordem em que aparecem.
-fn filters(listing: &Listing) -> Vec<Filter> {
-    let statuses = [Filter::All, Filter::Running, Filter::Queued, Filter::Paused, Filter::Completed, Filter::Failed];
-    let categories = listing.state.categories.iter().map(|category| Filter::Category(category.name.clone()));
-    let queues = listing.state.queues.iter().map(|queue| Filter::Queue(queue.name.clone()));
-    statuses.into_iter().chain(categories).chain(queues).collect()
+/// Onde a faixa `index` começa. A aberta empurra as que vêm depois dela.
+fn lane_top(index: usize, open: Option<usize>) -> f32 {
+    let pushed = if open.is_some_and(|open| index > open) { detail::HEIGHT } else { 0.0 };
+    index as f32 * LANE + pushed
+}
+
+/// A faixa que está na altura `y` da lista.
+fn lane_at(y: f32, open: Option<usize>) -> usize {
+    let y = match open.map(|open| lane_top(open, None)) {
+        Some(top) if y > top => (y - detail::HEIGHT).max(top),
+        _ => y,
+    };
+    (y.max(0.0) / LANE) as usize
 }
 
 impl Screen {
@@ -111,7 +127,7 @@ impl Screen {
         let mut requests = Vec::new();
         match &board.list {
             List::Opening => centered(ui, 40.0, |ui| {
-                let response = ui.label(RichText::new("Abrindo a sua lista…").color(tokens.text_2));
+                let response = ui.label(RichText::new("Abrindo a sua lista…").color(tokens.soft_text));
                 components::announce(ui, &response, "Abrindo a sua lista");
             }),
             List::AlreadyOpen => already_open(ui, tokens, &mut requests),
@@ -160,37 +176,33 @@ impl Screen {
             self.keyboard(ui, listing, requests);
         }
         let empty = listing.state.downloads.is_empty();
-        let area = ui.max_rect();
-        let frame_style = |vertical| Frame::new().fill(tokens.background).inner_margin(Margin::symmetric(12, vertical));
-        Panel::top("actions")
-            .exact_size(48.0)
-            .resizable(false)
-            .frame(frame_style(10))
-            .show(ui, |ui| self.actions(ui, tokens, listing, requests));
-        Panel::bottom("footer")
-            .exact_size(32.0)
-            .resizable(false)
-            .frame(frame_style(0))
-            .show(ui, |ui| self.footer(ui, tokens, board, listing, requests));
+        let frame_style = |vertical| Frame::new().inner_margin(Margin::symmetric(MARGIN as i8, vertical));
+        frame_style(8).show(ui, |ui| self.actions(ui, tokens, listing, requests));
         if !empty {
-            let wide = area.width() >= WIDE_WINDOW;
-            Panel::left("filters")
-                .exact_size(if wide { 184.0 } else { 68.0 })
-                .resizable(false)
-                .frame(Frame::new().fill(tokens.background).inner_margin(8))
-                .show(ui, |ui| self.sidebar(ui, tokens, listing, !wide));
-            // Sempre presente, para a lista não pular de tamanho a cada seleção.
-            Panel::bottom("detail")
-                .exact_size((area.height() * 0.42).clamp(256.0, 320.0))
-                .resizable(false)
-                .frame(frame_style(12))
-                .show(ui, |ui| self.panel(ui, tokens, listing, requests));
+            frame_style(0).show(ui, |ui| self.categories(ui, tokens, listing));
         }
-        CentralPanel::default().frame(Frame::new().fill(tokens.surface)).show(ui, |ui| {
+        let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
+        ui.painter().rect_filled(line, 0.0, tokens.highlight);
+        let footer = Panel::bottom("footer").exact_size(52.0).resizable(false).show_separator_line(false);
+        footer.frame(frame_style(0)).show(ui, |ui| self.footer(ui, tokens, board, listing, requests));
+        if !empty {
+            let width = match ui.ctx().content_rect().width() {
+                ..WIDE_WINDOW => 168.0,
+                ..1400.0 => 216.0,
+                _ => 272.0,
+            };
+            let agenda = Panel::right("agenda").exact_size(width).resizable(false).show_separator_line(false);
+            agenda.frame(Frame::new().inner_margin(12)).show(ui, |ui| {
+                let edge = ui.max_rect().expand(12.0);
+                ui.painter().vline(edge.left() + 1.0, edge.y_range(), (2.0, tokens.line));
+                agenda::draw(ui, tokens, listing, board.now, &self.view.counts.queues, &mut self.filter);
+            });
+        }
+        CentralPanel::default().frame(Frame::NONE).show(ui, |ui| {
             if empty {
                 self.empty(ui, tokens);
             } else {
-                self.center(ui, tokens, listing);
+                self.center(ui, tokens, listing, requests);
             }
         });
         self.dialogs(ui, tokens, board, listing, requests);
@@ -210,7 +222,14 @@ impl Screen {
         let count = |filter: &Filter| {
             downloads.iter().filter(|download| filter.accepts(download, &listing.state.categories)).count()
         };
-        let counts = filters(listing).iter().map(count).collect();
+        let only_category = |name: &String| Filter { category: Some(name.clone()), ..Filter::default() };
+        let only_queue = |name: &String| Filter { queue: Some(name.clone()), ..Filter::default() };
+        let counts = Counts {
+            all: downloads.len(),
+            groups: Group::ALL.map(|group| count(&Filter { group: Some(group), ..self.filter.clone() })).to_vec(),
+            categories: listing.state.categories.iter().map(|one| count(&only_category(&one.name))).collect(),
+            queues: listing.state.queues.iter().map(|one| count(&only_queue(&one.name))).collect(),
+        };
         self.view = View { key, positions, ids, counts };
         // Ao abrir, o detalhe já mostra alguém. Depois disso, quem escolhe é a pessoa.
         if !self.already_selected && !self.view.ids.is_empty() {
@@ -250,6 +269,10 @@ impl Screen {
         if delete && !self.selection.ids.is_empty() {
             self.dialog = Some(Dialog::Remove { delete_partial: false });
             return;
+        }
+        // Fecha a faixa aberta. Com um menu aberto, o Esc é dele.
+        if !Popup::is_any_open(context) && context.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.selection.ids.clear();
         }
         // Com o foco num botão, espaço e setas são dele.
         let focus = context.memory(|memory| memory.focused());
@@ -291,7 +314,7 @@ impl Screen {
     /// Na fila que o filtro mostra, ou na primeira.
     fn open_queues(&mut self, context: &Context, listing: &Listing) {
         let queues = &listing.state.queues;
-        let in_filter = |queue: &&Queue| self.filter == Filter::Queue(queue.name.clone());
+        let in_filter = |queue: &&Queue| self.filter.queue.as_ref() == Some(&queue.name);
         let queue = queues.iter().find(in_filter).or_else(|| queues.first());
         let screen = queue.map(Queues::from).unwrap_or_default();
         self.open(context, Dialog::Queues(screen));
@@ -300,7 +323,7 @@ impl Screen {
     /// Na categoria que o filtro mostra, ou na primeira.
     fn open_categories(&mut self, context: &Context, listing: &Listing) {
         let categories = &listing.state.categories;
-        let in_filter = |category: &Category| self.filter == Filter::Category(category.name.clone());
+        let in_filter = |category: &Category| self.filter.category.as_ref() == Some(&category.name);
         let position = categories.iter().position(in_filter).unwrap_or(0);
         self.open(context, Dialog::Categories(Categories::from(categories, position)));
     }
@@ -313,7 +336,7 @@ impl Screen {
 
     fn advance(&mut self, context: &Context) {
         let Some(last) = self.view.ids.len().checked_sub(1) else { return };
-        let page = ((self.scrolling.height / HEIGHT) as usize).saturating_sub(1).max(1);
+        let page = ((self.scrolling.height / LANE) as usize).saturating_sub(1).max(1);
         let cursor = self.selection.cursor;
         let current = cursor.and_then(|cursor| self.view.ids.iter().position(|id| *id == cursor)).unwrap_or(0);
         let mut target = None;
@@ -382,26 +405,22 @@ impl Screen {
     }
 
     fn actions(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing, requests: &mut Vec<Request>) {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        let wide = ui.ctx().content_rect().width() >= WIDE_WINDOW;
+        ui.spacing_mut().item_spacing.x = 8.0;
         ui.horizontal(|ui| {
             // A lista vazia já traz o botão no meio da tela.
             if !listing.state.downloads.is_empty() {
                 if button(ui, tokens, Weight::Primary, icons::ADD, "Adicionar").clicked() {
                     self.open_add(ui.ctx(), String::new());
                 }
-                divider(ui, tokens);
                 self.selection_actions(ui, tokens, listing, requests);
-                divider(ui, tokens);
                 let any_active = listing.state.downloads.iter().any(can_pause);
-                let pause_all = ui
-                    .add_enabled_ui(any_active, |ui| button(ui, tokens, Weight::Subtle, icons::PAUSED, "Pausar tudo"))
-                    .inner;
-                if pause_all.clicked() {
+                let pause_all =
+                    ui.add_enabled_ui(any_active, |ui| action(ui, tokens, wide, icons::PAUSED, "Pausar tudo"));
+                if pause_all.inner {
                     requests.push(Request::PauseAll);
                 }
-                divider(ui, tokens);
             }
-            self.configure_actions(ui, tokens, listing);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let settings = &listing.state.settings;
                 let (icon, text, theme) = match settings.theme {
@@ -410,6 +429,15 @@ impl Screen {
                 };
                 if icon_button(ui, tokens, icon, text).clicked() {
                     requests.push(Request::Configure(Box::new(Settings { theme, ..settings.clone() })));
+                }
+                if action(ui, tokens, wide, icons::SETTINGS, "Ajustes") {
+                    self.open_settings(ui.ctx(), listing);
+                }
+                if action(ui, tokens, wide, icons::CATEGORIES, "Categorias") {
+                    self.open_categories(ui.ctx(), listing);
+                }
+                if action(ui, tokens, wide, icons::SCHEDULE, "Filas e agenda") {
+                    self.open_queues(ui.ctx(), listing);
                 }
             });
         });
@@ -432,99 +460,115 @@ impl Screen {
         }
     }
 
-    fn configure_actions(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing) {
-        let wide = ui.ctx().content_rect().width() >= WIDE_WINDOW;
-        let action = |ui: &mut Ui, icon, text| {
-            let response =
-                if wide { button(ui, tokens, Weight::Subtle, icon, text) } else { icon_button(ui, tokens, icon, text) };
-            response.clicked()
-        };
-        if action(ui, icons::SCHEDULE, "Filas e agenda") {
-            self.open_queues(ui.ctx(), listing);
-        }
-        if action(ui, icons::CATEGORIES, "Categorias") {
-            self.open_categories(ui.ctx(), listing);
-        }
-        if action(ui, icons::SETTINGS, "Ajustes") {
-            self.open_settings(ui.ctx(), listing);
-        }
-    }
-
-    fn sidebar(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing, icon_only: bool) {
+    /// As abas do topo. Trocar de aba solta os outros filtros: a lista nova aparece inteira.
+    fn categories(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing) {
         ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
             node.set_role(Role::TabList);
-            node.set_label("Filtros");
+            node.set_label("Categorias de arquivo");
         });
-        ui.spacing_mut().item_spacing.y = 2.0;
-        // Com muitas categorias, a coluna rola por dentro sem mostrar a barra.
-        let scrollable =
-            ScrollArea::vertical().id_salt("filters").scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
-        scrollable.show(ui, |ui| {
-            let mut section = None;
-            for (filter, count) in filters(listing).into_iter().zip(self.view.counts.clone()) {
-                let for_section = match filter {
-                    Filter::Category(_) => Some("Categorias"),
-                    Filter::Queue(_) => Some("Filas"),
-                    _ => None,
-                };
-                if for_section != section {
-                    section = for_section;
-                    section_title(ui, tokens, for_section.unwrap_or_default(), icon_only);
-                }
-                let stopped =
-                    |name: &String| listing.state.queues.iter().any(|queue| &queue.name == name && !queue.enabled);
-                let stopped_name;
-                let (icon, color, text) = match &filter {
-                    Filter::All => (icons::ALL, tokens.text, "Todos"),
-                    Filter::Running => (icons::DOWNLOADING, tokens.orange_text, "Ativos"),
-                    Filter::Queued => (icons::QUEUED, tokens.text, "Na fila"),
-                    Filter::Paused => (icons::PAUSED, tokens.text, "Pausados"),
-                    Filter::Completed => (icons::COMPLETED, tokens.ok, "Concluídos"),
-                    Filter::Failed => (icons::ERROR, tokens.error, "Com erro"),
-                    Filter::Category(name) => (components::category_icon(name), tokens.text_2, name.as_str()),
-                    Filter::Queue(name) if stopped(name) => {
-                        stopped_name = format!("{name} (parada)");
-                        (icons::PAUSED, tokens.text_2, stopped_name.as_str())
-                    }
-                    Filter::Queue(name) => (icons::QUEUE, tokens.text_2, name.as_str()),
-                };
-                let chosen = self.filter == filter;
-                if tab(ui, tokens, &Tab { icon, color, text, count, chosen, icon_only }).clicked() {
-                    self.filter = filter;
+        ui.horizontal_wrapped(|ui| {
+            let names = listing.state.categories.iter().map(|category| Some(&category.name));
+            let counts = [self.view.counts.all].into_iter().chain(self.view.counts.categories.iter().copied());
+            for (category, count) in [None].into_iter().chain(names).zip(counts) {
+                let text = category.map_or("Todos", String::as_str);
+                let chosen = self.filter.category.as_ref() == category;
+                if tab(ui, tokens, &Tab { icon: None, text, count, chosen, width: None }).clicked() {
+                    self.filter = Filter { category: category.cloned(), ..Filter::default() };
                 }
             }
         });
     }
 
-    fn center(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing) {
-        // A barra de rolagem ocupa lugar: cabeçalho e linhas usam a mesma largura.
-        let width = ui.available_width() - ui.spacing().scroll.bar_width;
-        if let Some(sorting) = list::header(ui, tokens, self.sorting, width) {
-            self.sorting = sorting;
-        }
+    /// O estado, dentro da aba, e a ordem da lista.
+    fn refine(&mut self, ui: &mut Ui, tokens: &Tokens) {
+        ui.horizontal(|ui| {
+            // Sem espaço, os estados quebram em duas linhas e a ordem vira só o ícone.
+            let room = Vec2::new(ui.available_width() - HEIGHT, HEIGHT);
+            ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                ui.spacing_mut().item_spacing.x = if room.x < 640.0 { 0.0 } else { 8.0 };
+                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    node.set_role(Role::TabList);
+                    node.set_label("Estado");
+                });
+                for (group, count) in Group::ALL.into_iter().zip(self.view.counts.groups.iter().copied()) {
+                    let (icon, text) = match group {
+                        Group::Running => (icons::DOWNLOADING, "Ativos"),
+                        Group::Queued => (icons::QUEUED, "Na fila"),
+                        Group::Paused => (icons::PAUSED, "Pausados"),
+                        Group::Completed => (icons::COMPLETED, "Concluídos"),
+                        Group::Failed => (icons::ERROR, "Com erro"),
+                    };
+                    let chosen = self.filter.group == Some(group);
+                    let data = Tab { icon: Some(icon), text, count, chosen, width: None };
+                    if tab(ui, tokens, &data).clicked() {
+                        self.filter.group = (!chosen).then_some(group);
+                    }
+                }
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.order(ui, tokens));
+        });
+    }
+
+    fn order(&mut self, ui: &mut Ui, tokens: &Tokens) {
+        let (icon, current) = match self.sorting {
+            None => (icons::ASCENDING, "Chegada"),
+            Some((column, false)) => (icons::ASCENDING, column.title()),
+            Some((column, true)) => (icons::DESCENDING, column.title()),
+        };
+        let wide = ui.available_width() >= 180.0;
+        let text = format!("Ordem: {}", current.to_lowercase());
+        let response =
+            if wide { button(ui, tokens, Weight::Subtle, icon, &text) } else { icon_button(ui, tokens, icon, &text) };
+        Popup::menu(&response).show(|ui| {
+            ui.set_min_width(200.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if option(ui, tokens, self.sorting.is_none(), "Chegada") {
+                self.sorting = None;
+            }
+            for column in COLUMNS {
+                let direction =
+                    self.sorting.filter(|(current, _)| *current == column).map(|(_, descending)| descending);
+                let text = match direction {
+                    None => column.title().to_owned(),
+                    Some(false) => format!("{}, crescente", column.title()),
+                    Some(true) => format!("{}, decrescente", column.title()),
+                };
+                // Escolher de novo a mesma inverte.
+                if option(ui, tokens, direction.is_some(), &text) {
+                    self.sorting = Some((column, direction == Some(false)));
+                }
+            }
+        });
+    }
+
+    fn center(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing, requests: &mut Vec<Request>) {
+        Frame::new().inner_margin(Margin::symmetric(8, 6)).show(ui, |ui| self.refine(ui, tokens));
         if self.view.positions.is_empty() {
             centered(ui, 90.0, |ui| {
                 title(ui, tokens, "Nada neste filtro");
                 ui.add_space(16.0);
                 if button(ui, tokens, Weight::Common, icons::ALL, "Mostrar todos").clicked() {
-                    self.filter = Filter::All;
+                    self.filter = Filter::default();
                 }
             });
             return;
         }
-        self.rows(ui, tokens, listing);
+        self.rows(ui, tokens, listing, requests);
     }
 
-    fn rows(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing) {
+    fn rows(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing, requests: &mut Vec<Request>) {
         let total = self.view.positions.len();
-        let mut scrollable = ScrollArea::vertical()
-            .id_salt("list")
-            .auto_shrink(false)
-            .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible);
+        // Uma só escolhida abre na própria faixa.
+        let only = self.selection.ids.iter().next().filter(|_| self.selection.ids.len() == 1);
+        let open = only.and_then(|only| self.view.ids.iter().position(|id| id == only));
+        let mut scrollable = ScrollArea::vertical().id_salt("list").auto_shrink(false);
+        // O lugar da barra de rolagem fica guardado: as faixas não mudam de largura quando ela aparece.
+        let width = ui.available_width() - theme::SCROLL_BAR;
         if let Some(index) = self.scrolling.show.take() {
-            let top = index as f32 * HEIGHT;
+            let top = lane_top(index, open);
+            let bottom = lane_top(index + 1, open);
             let current = self.scrolling.current;
-            let new = current.clamp((top + HEIGHT - ui.available_height()).max(0.0), top);
+            let new = current.clamp((bottom - ui.available_height()).clamp(0.0, top), top);
             if new != current {
                 scrollable = scrollable.vertical_scroll_offset(new);
             }
@@ -533,6 +577,7 @@ impl Screen {
         let (ids, positions) = (&self.view.ids, &self.view.positions);
         let (selection, splits) = (&mut self.selection, &mut self.splits);
         let mut scroll_to_cursor = false;
+        let mut show_clicked = false;
         let output = ui
             .scope(|ui| {
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
@@ -541,7 +586,15 @@ impl Screen {
                     node.set_row_count(total);
                     node.set_multiselectable();
                 });
-                scrollable.show_rows(ui, HEIGHT, total, |ui, visible| {
+                scrollable.show_viewport(ui, |ui, viewport| {
+                    let height = lane_top(total, open);
+                    ui.set_height(height);
+                    let area = ui.max_rect();
+                    // Se a lista encurtou, a rolagem deste quadro ainda é a antiga e passa do fim.
+                    let top = viewport.min.y.min(height - viewport.height());
+                    let visible = lane_at(top, open)..(lane_at(viewport.max.y, open) + 1).min(total);
+                    let end = area.top() + height;
+                    ui.painter().hline(area.left()..=area.left() + width, end - 0.5, (1.0, tokens.line));
                     // O Tab entra pela linha do cursor ou, se ela não está à vista, pela primeira,
                     // que devolve o foco ao cursor: as teclas agem nele.
                     let cursor = selection.cursor.and_then(|cursor| {
@@ -561,7 +614,12 @@ impl Screen {
                             selected: selection.ids.contains(&id),
                             focusable: index == focusable,
                         };
-                        let response = list::row(ui, tokens, splits, &data, reduce_motion);
+                        let corner = pos2(area.left(), area.top() + lane_top(index, open));
+                        let lane = Rect::from_min_size(corner, Vec2::new(width, LANE));
+                        let response = list::row(ui, tokens, splits, lane, &data, reduce_motion);
+                        if open == Some(index) {
+                            open_lane(ui, tokens, lane, listing, download, requests);
+                        }
                         if response.clicked() {
                             let keys = ui.input(|input| input.modifiers);
                             if keys.shift {
@@ -572,6 +630,7 @@ impl Screen {
                                 selection.only(id);
                             }
                             response.request_focus();
+                            show_clicked = true;
                         } else if response.gained_focus() {
                             // Sem direção, foi o leitor de tela que escolheu esta linha.
                             let by_tab = response.focused_via() != Some(FocusDirection::None);
@@ -588,6 +647,11 @@ impl Screen {
         components::name_scroll(ui, output.id, "Rolar os downloads");
         self.scrolling.current = output.state.clamped_offset().y;
         self.scrolling.height = output.inner_rect.height();
+        if show_clicked {
+            // Ela abre no quadro seguinte, e o detalhe pode cair abaixo da vista.
+            self.scrolling.show = self.view.ids.iter().position(|id| Some(*id) == self.selection.cursor);
+            ui.ctx().request_repaint();
+        }
         if scroll_to_cursor {
             self.scroll_to_cursor(ui.ctx());
             // Sem mostrar nem anunciar o foco na linha de passagem.
@@ -602,7 +666,7 @@ impl Screen {
             title(ui, tokens, "Nenhum download ainda");
             ui.add_space(6.0);
             let instruction = "Cole aqui o endereço de um arquivo. Ele baixa em vários trechos ao mesmo tempo.";
-            ui.label(RichText::new(instruction).color(tokens.text_2));
+            ui.label(RichText::new(instruction).color(tokens.soft_text));
             ui.add_space(20.0);
             if button(ui, tokens, Weight::Primary, icons::ADD, "Adicionar download").clicked() {
                 self.open_add(ui.ctx(), String::new());
@@ -618,44 +682,51 @@ impl Screen {
             || "sem limite de velocidade".to_owned(),
             |limit| format!("limite de {}", format::speed(limit.get())),
         );
+        let top = ui.max_rect().expand2(Vec2::new(MARGIN, 0.0));
+        ui.painter().hline(top.x_range(), top.top() + 1.5, (3.0, tokens.highlight));
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            // Largura fixa: o número muda o tempo todo e o resto não pode andar.
-            let (area, response) = ui.allocate_exact_size(Vec2::new(104.0, HEIGHT), Sense::hover());
             let text = format::speed(speed);
+            let number = ui.painter().layout_no_wrap(text.clone(), theme::number(22.0), tokens.text);
+            // Largura mínima: o número muda o tempo todo e o resto não pode andar.
+            let size = Vec2::new(number.size().x.max(124.0), HEIGHT);
+            let (area, response) = ui.allocate_exact_size(size, Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Status, true, format!("Velocidade total: {text}")));
-            let center = pos2(area.left() + 8.0, area.center().y);
-            components::draw_icon(ui, center, icons::DOWNLOADING, tokens.orange_text);
-            let number = ui.painter().layout_no_wrap(text.clone(), theme::strong_number(), tokens.text);
-            components::centered_text(ui, area.left() + 22.0, area, number, tokens.text);
-            let caption = |text: String| RichText::new(text).font(theme::caption()).color(tokens.text_2);
+            components::centered_text(ui, area.left(), area, number, tokens.text);
+            let caption = |text: String| RichText::new(text).font(theme::caption()).color(tokens.soft_text);
             ui.label(caption(match active {
                 0 => "nenhum ativo".to_owned(),
                 1 => "1 ativo".to_owned(),
                 _ => format!("{active} ativos"),
             }));
+            let several = self.selection.ids.len();
+            if several > 1 {
+                let downloaded = self.selected(listing).map(|download| download.downloaded).sum();
+                let selected = format!("{several} downloads selecionados");
+                ui.label(RichText::new(selected).font(theme::emphasis()).color(tokens.text));
+                ui.label(caption(format!("{} baixados no total", format::bytes(downloaded))));
+            }
             let message = board.complaint.as_deref().map(format::sentence).or_else(|| self.message.clone());
-            if message.is_none() {
+            if message.is_none() && several < 2 {
                 ui.label(caption(limit));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
+                ui.spacing_mut().item_spacing.x = 8.0;
                 self.api_status(ui, tokens, &board.api, listing);
                 let Some(message) = message else { return };
                 if icon_button(ui, tokens, icons::CLOSE, "Dispensar aviso").clicked() {
                     self.message = None;
                     requests.push(Request::DismissComplaint);
                 }
-                let color = tokens.error;
                 // Sobra para o ícone e para uma folga até o texto da esquerda.
                 let width = (ui.available_width() - 44.0).max(0.0);
                 let from_the_right = Layout::right_to_left(Align::Center);
                 ui.allocate_ui_with_layout(Vec2::new(width, HEIGHT), from_the_right, |ui| {
-                    let response = components::one_line(ui, &message, theme::body(), color);
+                    let response = components::one_line(ui, &message, theme::emphasis(), tokens.text);
                     components::announce(ui, &response, &message);
                 });
                 let (area, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                components::draw_icon(ui, area.center(), icons::WARNING, color);
+                components::draw_icon(ui, area.center(), icons::WARNING, tokens.text);
             });
         });
     }
@@ -669,27 +740,6 @@ impl Screen {
         };
         if button(ui, tokens, Weight::Subtle, icon, &text).clicked() {
             self.open_settings(ui.ctx(), listing);
-        }
-    }
-
-    fn panel(&mut self, ui: &mut Ui, tokens: &Tokens, listing: &Listing, requests: &mut Vec<Request>) {
-        let mut chosen = self.selected(listing);
-        let (first, others) = (chosen.next(), chosen.count());
-        match (first, others) {
-            (None, _) => centered(ui, 20.0, |ui| {
-                ui.label(RichText::new("Selecione um download para ver os trechos.").color(tokens.text_2));
-            }),
-            (Some(download), 0) => {
-                let download = download.clone();
-                detail::draw(ui, tokens, &mut self.splits, listing, &download, requests);
-            }
-            (Some(_), others) => {
-                let downloaded = self.selected(listing).map(|download| download.downloaded).sum();
-                title(ui, tokens, &format!("{} downloads selecionados", others + 1));
-                ui.add_space(4.0);
-                let sum = format!("{} baixados no total", format::bytes(downloaded));
-                ui.label(RichText::new(sum).color(tokens.text_2));
-            }
         }
     }
 
@@ -724,7 +774,7 @@ impl Screen {
     fn show(&mut self, id: u64, listing: &Listing) {
         let added = listing.state.downloads.iter().find(|download| download.id == id);
         if added.is_some_and(|download| !self.filter.accepts(download, &listing.state.categories)) {
-            self.filter = Filter::All;
+            self.filter = Filter::default();
         }
         self.already_selected = true;
         self.selection.only(id);
@@ -743,22 +793,30 @@ impl Screen {
     }
 }
 
-fn divider(ui: &mut Ui, tokens: &Tokens) {
-    let (area, _) = ui.allocate_exact_size(Vec2::new(1.0, HEIGHT), Sense::hover());
-    ui.painter().vline(area.center().x, area.y_range().shrink(4.0), (1.0, tokens.border));
+/// Ação de barra: com espaço, ícone e texto; sem, só o ícone.
+fn action(ui: &mut Ui, tokens: &Tokens, wide: bool, icon: char, text: &str) -> bool {
+    let response = match wide {
+        true => button(ui, tokens, Weight::Subtle, icon, text),
+        false => icon_button(ui, tokens, icon, text),
+    };
+    response.clicked()
 }
 
-fn section_title(ui: &mut Ui, tokens: &Tokens, text: &str, icon_only: bool) {
-    if icon_only {
-        let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 9.0), Sense::hover());
-        ui.painter().hline(area.x_range(), area.center().y, (1.0, tokens.border));
-        return;
-    }
-    ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        ui.label(RichText::new(text).font(theme::caption()).color(tokens.text_2));
-    });
+/// O detalhe, embaixo da faixa escolhida e com o mesmo fundo dela.
+fn open_lane(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    lane: Rect,
+    listing: &Listing,
+    download: &Download,
+    requests: &mut Vec<Request>,
+) {
+    let area = Rect::from_min_size(lane.left_bottom(), Vec2::new(lane.width(), detail::HEIGHT));
+    ui.painter().rect_filled(area, 0.0, tokens.tint);
+    ui.painter().rect_filled(area.with_max_x(area.left() + 6.0), 0.0, tokens.highlight);
+    let inside = Rect::from_min_max(area.min + Vec2::new(MARGIN, 4.0), area.max - Vec2::new(MARGIN, 8.0));
+    let mut child = ui.new_child(UiBuilder::new().id_salt(("detail", download.id)).max_rect(inside));
+    detail::draw(&mut child, tokens, listing, download, requests);
 }
 
 fn title(ui: &mut Ui, tokens: &Tokens, text: &str) {
@@ -772,15 +830,16 @@ fn centered(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui)) {
     ui.vertical_centered(content);
 }
 
-/// O arquivo antes do primeiro byte: a barra já cortada. Enfeite, fora da árvore de acessibilidade.
+/// O arquivo antes do primeiro byte: só o contorno, já cortado em oito. Enfeite, fora da árvore de
+/// acessibilidade.
 fn empty_bar(ui: &mut Ui, tokens: &Tokens) {
     const SEGMENTS: usize = 8;
-    let width = (ui.available_width() - 64.0).min(560.0);
-    let (area, _) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::hover());
-    ui.painter().rect_filled(area, 2.0, tokens.track);
-    for cut in 1..SEGMENTS {
-        let x = area.left() + width * cut as f32 / SEGMENTS as f32;
-        ui.painter().vline(x, area.y_range(), (3.0, tokens.surface));
+    let width = (ui.available_width() - 64.0).min(640.0);
+    let (area, _) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::hover());
+    let step = width / SEGMENTS as f32;
+    for segment in 0..SEGMENTS {
+        let left = area.left() + step * segment as f32;
+        map::outline(ui.painter(), area.with_min_x(left).with_max_x(left + step - 2.0), tokens.highlight);
     }
 }
 
@@ -794,7 +853,7 @@ fn already_open(ui: &mut Ui, tokens: &Tokens, requests: &mut Vec<Request>) {
         components::announce(ui, &response, reason);
         ui.add_space(6.0);
         let way_out = "Use aquela, ou feche-a e abra o Fetchrush de novo. Nada foi alterado.";
-        ui.label(RichText::new(way_out).color(tokens.text_2));
+        ui.label(RichText::new(way_out).color(tokens.soft_text));
         ui.add_space(20.0);
         if button(ui, tokens, Weight::Primary, icons::CLOSE, "Fechar").clicked() {
             requests.push(Request::Close);
@@ -806,10 +865,28 @@ fn did_not_open(ui: &mut Ui, tokens: &Tokens, reason: &str) {
     centered(ui, 120.0, |ui| {
         title(ui, tokens, "A lista não abriu");
         ui.add_space(6.0);
-        let response = ui.label(RichText::new(reason).color(tokens.error));
+        let response = ui.label(RichText::new(reason).font(theme::emphasis()).color(tokens.text));
         components::announce(ui, &response, reason);
         ui.add_space(6.0);
         let way_out = "Nada foi alterado. Feche esta janela, resolva o motivo e abra o Fetchrush de novo.";
-        ui.label(RichText::new(way_out).color(tokens.text_2));
+        ui.label(RichText::new(way_out).color(tokens.soft_text));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_lane_pushes_the_next_ones_and_every_height_finds_its_lane() {
+        assert_eq!((lane_top(2, None), lane_top(2, Some(2))), (2.0 * LANE, 2.0 * LANE));
+        assert_eq!(lane_top(3, Some(2)), 3.0 * LANE + detail::HEIGHT);
+        for open in [None, Some(0), Some(2)] {
+            for index in 0..6 {
+                let (top, bottom) = (lane_top(index, open), lane_top(index + 1, open));
+                assert_eq!((lane_at(top + 0.5, open), lane_at(bottom - 0.5, open)), (index, index), "{open:?}");
+            }
+        }
+        assert_eq!(lane_at(-3.0, None), 0);
+    }
 }

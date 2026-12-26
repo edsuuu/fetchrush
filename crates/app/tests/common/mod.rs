@@ -8,14 +8,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use eframe::egui::UiBuilder;
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use fetchrush_app::bridge::{ApiStatus, Board, List, Listing, Request};
 use fetchrush_app::pace::Pace;
 use fetchrush_app::screens::Screen;
-use fetchrush_engine::Span;
 use fetchrush_engine::domain::state::{Download, Settings, State, Status, Theme, Warning};
+use fetchrush_engine::{NaiveDate, Span};
 use samples::download;
 
 pub const MIB: u64 = 1 << 20;
@@ -40,14 +41,19 @@ pub fn board(items: Vec<Item>, theme: Theme) -> Board {
     // Sem movimento, a imagem é a mesma a cada execução.
     let settings = Settings { theme, reduce_motion: true, ..Settings::default() };
     let state = State { downloads, settings, ..State::default() };
-    Board { list: List::Open(Arc::new(Listing { state, paces })), revision: 1, ..Board::default() }
+    let now = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap().and_hms_opt(21, 40, 0).unwrap();
+    Board { list: List::Open(Arc::new(Listing { state, paces })), revision: 1, now, ..Board::default() }
 }
 
 pub fn open(board: Board, size: [f32; 2], scale: f32) -> Window {
     let case = Case { screen: Screen::default(), board, requests: Vec::new() };
     let mut window = Harness::builder().with_size(size).with_pixels_per_point(scale).build_ui_state(
         |ui, case: &mut Case| {
-            let requests = case.screen.draw(ui, &case.board);
+            // O egui_kittest deixa 8 px em volta. Aqui a tela ocupa a janela toda, como no aplicativo.
+            let whole = ui.ctx().content_rect();
+            let mut inside = ui.new_child(UiBuilder::new().max_rect(whole));
+            inside.set_clip_rect(whole);
+            let requests = case.screen.draw(&mut inside, &case.board);
             case.requests.extend(requests);
         },
         case,

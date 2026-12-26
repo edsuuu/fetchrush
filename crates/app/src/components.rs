@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use eframe::egui::accesskit::{Live, Role};
 use eframe::egui::{
-    Align2, Color32, FontId, Frame, Galley, Id, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit,
-    Ui, UiBuilder, Vec2, WidgetInfo, pos2,
+    Align2, Color32, FontId, Frame, Galley, Id, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, StrokeKind,
+    TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
 };
 
 use crate::icons;
@@ -15,7 +15,7 @@ const ICON: f32 = 16.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Weight {
-    /// A ação da vez. Uma por área.
+    /// A ação da vez: bloco cheio. Uma por área.
     Primary,
     Common,
     /// Sem contorno, para barras.
@@ -32,41 +32,32 @@ pub fn icon_button(ui: &mut Ui, tokens: &Tokens, icon: char, text: &str) -> Resp
     draw_button(ui, tokens, Weight::Subtle, icon, text, true).on_hover_text(text)
 }
 
+/// Como na página: sob o ponteiro, o cheio esvazia e o vazio enche; apertado, o contorno é tracejado.
 fn draw_button(ui: &mut Ui, tokens: &Tokens, weight: Weight, icon: char, text: &str, icon_only: bool) -> Response {
     let active = ui.is_enabled();
-    let foreground = match weight {
-        Weight::Primary if active => tokens.on_orange,
-        _ if active => tokens.text,
-        _ => tokens.text_2.gamma_multiply(0.6),
-    };
-    let label = (!icon_only).then(|| ui.painter().layout_no_wrap(text.to_owned(), theme::emphasis(), foreground));
+    let font = theme::emphasis();
+    let label = (!icon_only).then(|| ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER));
     let width = label.as_ref().map_or(HEIGHT, |label| 8.0 + ICON + 6.0 + label.size().x + 12.0);
     let (area, response) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, active, text));
 
-    let touched = response.hovered() || response.has_focus();
     let pressed = response.is_pointer_button_down_on();
-    let (background, border) = match weight {
-        _ if !active && weight == Weight::Subtle => (Color32::TRANSPARENT, Color32::TRANSPARENT),
-        _ if !active => (tokens.surface, tokens.border),
-        Weight::Primary => {
-            let blend = if pressed {
-                0.2
-            } else if touched {
-                0.1
-            } else {
-                0.0
-            };
-            let background = tokens.orange.lerp_to_gamma(Color32::WHITE, blend);
-            (background, background)
-        }
-        _ if pressed => (tokens.border, tokens.control_border),
-        Weight::Common if touched => (tokens.surface_2, tokens.text_2),
-        Weight::Common => (tokens.surface, tokens.control_border),
-        Weight::Subtle if touched => (tokens.surface_2, Color32::TRANSPARENT),
-        Weight::Subtle => (Color32::TRANSPARENT, Color32::TRANSPARENT),
-    };
-    ui.painter().rect(area, RADIUS, background, Stroke::new(1.0, border), StrokeKind::Inside);
+    let full = active && !pressed && (weight == Weight::Primary) != response.hovered();
+    let mut foreground = if full { tokens.on_highlight } else { tokens.text };
+    if !active {
+        foreground = tokens.soft_text.gamma_multiply(0.6);
+    }
+    if full {
+        ui.painter().rect_filled(area, RADIUS, tokens.highlight);
+    } else if pressed {
+        let border = area.shrink(1.0);
+        let corners = [border.left_top(), border.right_top(), border.right_bottom(), border.left_bottom()];
+        let path = [corners.as_slice(), &corners[..1]].concat();
+        ui.painter().extend(Shape::dashed_line(&path, (2.0, tokens.highlight), 6.0, 4.0));
+    } else if weight != Weight::Subtle {
+        let border = if active { tokens.highlight } else { foreground };
+        ui.painter().rect_stroke(area, RADIUS, (2.0, border), StrokeKind::Inside);
+    }
     let icon_x = if icon_only { area.center().x } else { area.left() + 8.0 + ICON / 2.0 };
     draw_icon(ui, pos2(icon_x, area.center().y), icon, foreground);
     if let Some(label) = label {
@@ -76,51 +67,57 @@ fn draw_button(ui: &mut Ui, tokens: &Tokens, weight: Weight, icon: char, text: &
     response
 }
 
-/// Um filtro da lateral e quantos downloads ele mostra.
+/// Um filtro e quantos downloads ele mostra.
 pub struct Tab<'a> {
-    pub icon: char,
-    pub color: Color32,
+    /// Sem ícone é uma aba do topo, na letra dos títulos.
+    pub icon: Option<char>,
     pub text: &'a str,
     pub count: usize,
     pub chosen: bool,
-    pub icon_only: bool,
+    /// Sem largura, a do conteúdo.
+    pub width: Option<f32>,
 }
 
+/// A escolhida é um bloco cheio.
 pub fn tab(ui: &mut Ui, tokens: &Tokens, data: &Tab) -> Response {
-    let &Tab { icon, color, text, count, chosen, icon_only } = data;
-    let (area, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), HEIGHT), Sense::click());
+    /// Uma categoria de nome comprido não pode tomar a linha inteira.
+    const LARGEST_TEXT: f32 = 200.0;
+    let &Tab { icon, text, count, chosen, width } = data;
+    // Na janela estreita as seis abas de fábrica ainda cabem em uma linha.
+    let (side, side_with_icon) = if ui.ctx().content_rect().width() < 900.0 { (10.0, 5.0) } else { (14.0, 8.0) };
+    let (height, margin, text_start) = if icon.is_some() { (HEIGHT, side_with_icon, 30.0) } else { (40.0, side, side) };
+    let (font, number) = match icon {
+        Some(_) if chosen => (theme::emphasis(), theme::number(14.0)),
+        Some(_) => (theme::body(), theme::number(14.0)),
+        None => (theme::number(18.0), theme::number(14.0)),
+    };
+    let number = ui.painter().layout_no_wrap(count.to_string(), number, Color32::PLACEHOLDER);
+    let beside = 8.0 + number.size().x + margin;
+    let largest = width.map_or(LARGEST_TEXT, |width| width - text_start - beside);
+    let label = truncated_text(ui, text, font, Color32::PLACEHOLDER, largest);
+    let width = width.unwrap_or(text_start + label.size().x + beside);
+    let (area, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Tab, ui.is_enabled(), format!("{text}, {count}")));
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_selected(chosen));
 
-    if chosen || response.hovered() {
-        ui.painter().rect_filled(area, RADIUS, tokens.surface_2);
-    }
     if chosen {
-        let marker = Rect::from_min_size(area.min, Vec2::new(3.0, HEIGHT));
-        ui.painter().rect_filled(marker, 0.0, tokens.orange);
+        ui.painter().rect_filled(area, RADIUS, tokens.highlight);
+    } else if response.hovered() {
+        ui.painter().rect_stroke(area, RADIUS, (2.0, tokens.highlight), StrokeKind::Inside);
     }
-    let empty = count == 0 && !chosen;
-    let foreground = if empty { tokens.text_2 } else { tokens.text };
-    let (icon_x, spare) = if icon_only { (16.0, 6.0) } else { (20.0, 8.0) };
-    let center = pos2(area.left() + icon_x, area.center().y);
-    draw_icon(ui, center, icon, if empty { tokens.text_2 } else { color });
-    // A coluna estreita abrevia a conta, que continua inteira na dica.
-    let text_count = match count {
-        1000.. if icon_only => format!("{}k", count / 1000),
-        _ => count.to_string(),
+    let foreground = match count {
+        _ if chosen => tokens.on_highlight,
+        0 => tokens.soft_text,
+        _ => tokens.text,
     };
-    let corner = pos2(area.right() - spare, area.center().y);
-    ui.painter().text(corner, Align2::RIGHT_CENTER, &text_count, theme::number(), foreground);
-    if icon_only {
-        focus(ui, tokens, &response);
-        return response.on_hover_text(format!("{text}: {count}"));
+    if let Some(icon) = icon {
+        draw_icon(ui, pos2(area.left() + 16.0, area.center().y), icon, foreground);
     }
-    let font = if chosen { theme::emphasis() } else { theme::body() };
-    let width = area.width() - 36.0 - spare - 7.5 * text_count.len() as f32 - 6.0;
-    let label = truncated_text(ui, text, font, foreground, width);
-    centered_text(ui, area.left() + 36.0, area, label, foreground);
-    focus(ui, tokens, &response);
-    response
+    let truncated = label.job.text != text;
+    centered_text(ui, area.right() - margin - number.size().x, area, number, foreground);
+    centered_text(ui, area.left() + text_start, area, label, foreground);
+    focus_ring(ui, &response, area, foreground);
+    if truncated { response.on_hover_text(text) } else { response }
 }
 
 /// Campo de formulário. `name` é o que o leitor de tela diz; `hint` aparece enquanto está vazio.
@@ -139,19 +136,19 @@ pub fn input_of_width(
 ) -> Response {
     let (area, _) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::hover());
     let border = if ui.memory(|memory| memory.has_focus(id)) {
-        Stroke::new(2.0, tokens.orange_text)
+        Stroke::new(4.0, tokens.highlight)
     } else {
-        Stroke::new(1.0, tokens.control_border)
+        Stroke::new(2.0, tokens.text)
     };
-    ui.painter().rect(area, RADIUS, tokens.surface, border, StrokeKind::Inside);
+    ui.painter().rect_stroke(area, RADIUS, border, StrokeKind::Inside);
     let interior = area.shrink2(Vec2::new(8.0, 0.0));
     let field = TextEdit::singleline(text)
         .id(id)
         .frame(Frame::NONE)
         .margin(0)
-        .font(theme::number())
+        .font(theme::body())
         .text_color(tokens.text)
-        .hint_text(RichText::new(hint).font(theme::body()).color(tokens.text_2))
+        .hint_text(RichText::new(hint).font(theme::body()).color(tokens.soft_text))
         .align(Align2::LEFT_CENTER)
         // Enter confirma o formulário: o campo não solta o foco, para o rodapé não o levar.
         .return_key(None)
@@ -190,17 +187,17 @@ pub fn name_scroll(ui: &Ui, area: Id, name: &str) {
 
 /// Anel de foco por dentro, para o que encosta na borda da área e seria cortado.
 pub fn focus(ui: &Ui, tokens: &Tokens, response: &Response) {
-    focus_ring(ui, tokens, response, response.rect);
+    focus_ring(ui, response, response.rect, tokens.highlight);
 }
 
-/// Anel de foco solto do botão: por cima do laranja ele não apareceria.
+/// Anel de foco solto do controle: encostado num bloco cheio ele não apareceria.
 pub fn outer_focus(ui: &Ui, tokens: &Tokens, response: &Response) {
-    focus_ring(ui, tokens, response, response.rect.expand(3.0));
+    focus_ring(ui, response, response.rect.expand(5.0), tokens.highlight);
 }
 
-fn focus_ring(ui: &Ui, tokens: &Tokens, response: &Response, area: Rect) {
+fn focus_ring(ui: &Ui, response: &Response, area: Rect, color: Color32) {
     if response.has_focus() {
-        ui.painter().rect_stroke(area, RADIUS, Stroke::new(2.0, tokens.orange_text), StrokeKind::Inside);
+        ui.painter().rect_stroke(area, RADIUS, Stroke::new(3.0, color), StrokeKind::Inside);
     }
 }
 
@@ -266,13 +263,13 @@ fn cut_points(widths: &[f32], available: f32) -> (usize, usize) {
     (start, end)
 }
 
-/// Aviso com ícone, com quebra de linha.
-pub fn message(ui: &mut Ui, icon: char, color: Color32, text: &str) {
+/// Aviso com ícone, em letra forte e com quebra de linha.
+pub fn message(ui: &mut Ui, tokens: &Tokens, icon: char, text: &str) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        let (area, _) = ui.allocate_exact_size(Vec2::new(ICON, 18.0), Sense::hover());
-        draw_icon(ui, area.center(), icon, color);
-        ui.add(eframe::egui::Label::new(RichText::new(text).color(color)).wrap());
+        let (area, _) = ui.allocate_exact_size(Vec2::new(ICON, 20.0), Sense::hover());
+        draw_icon(ui, area.center(), icon, tokens.text);
+        ui.add(eframe::egui::Label::new(RichText::new(text).font(theme::emphasis()).color(tokens.text)).wrap());
     });
 }
 

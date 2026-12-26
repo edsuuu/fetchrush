@@ -91,12 +91,12 @@ impl Form {
                     let column = (ui.available_width() - 32.0) / 2.0;
                     ui.vertical(|ui| {
                         ui.set_width(column);
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.spacing_mut().item_spacing.x = 12.0;
                         self.download_fields(ui, tokens, requests);
                     });
                     ui.vertical(|ui| {
                         ui.set_width(column);
-                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.spacing_mut().item_spacing.x = 12.0;
                         self.extension_fields(ui, tokens, api);
                     });
                 });
@@ -136,7 +136,7 @@ impl Form {
         ui.add_space(14.0);
         label(ui, tokens, "Pasta padrão");
         ui.horizontal(|ui| {
-            let width = ui.available_width() - 102.0;
+            let width = ui.available_width() - 120.0;
             let names = ("Pasta padrão", "Downloads");
             input_of_width(ui, tokens, Id::unique("default-folder"), names, &mut self.folder, width);
             if button(ui, tokens, Weight::Common, icons::FOLDER, "Escolher").clicked() {
@@ -162,14 +162,14 @@ impl Form {
         match api {
             ApiStatus::Listening { port, .. } => {
                 let text = format!("Esta janela atende a extensão em 127.0.0.1:{port}.");
-                message(ui, icons::COMPLETED, tokens.ok, &text);
+                message(ui, tokens, icons::COMPLETED, &text);
             }
             ApiStatus::Failed { port, reason } => {
                 let text = format!(
                     "A porta {port} não abriu: {reason}. Os downloads seguem, mas a extensão não conecta. \
                      Troque a porta, ou feche o outro programa, e salve."
                 );
-                message(ui, icons::WARNING, tokens.error, &text);
+                message(ui, tokens, icons::WARNING, &text);
             }
             ApiStatus::Disabled => note(ui, tokens, "A extensão está desligada nesta janela."),
         }
@@ -181,7 +181,7 @@ impl Form {
         label(ui, tokens, "Token");
         // Só o fim: basta para conferir, e a tela pode ser mostrada a alguém.
         let end: String = token.chars().skip(token.chars().count().saturating_sub(4)).collect();
-        ui.label(RichText::new(format!("••••••••••••{end}")).font(theme::number()).color(tokens.text));
+        ui.label(RichText::new(format!("••••••••••••{end}")).font(theme::body()).color(tokens.text));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if button(ui, tokens, Weight::Common, icons::COPY, "Copiar token").clicked() {
@@ -192,7 +192,7 @@ impl Form {
         if self.copied {
             ui.add_space(6.0);
             let text = "Copiado. Cole nas opções da extensão.";
-            let response = ui.scope(|ui| message(ui, icons::COMPLETED, tokens.ok, text)).response;
+            let response = ui.scope(|ui| message(ui, tokens, icons::COMPLETED, text)).response;
             components::announce(ui, &response, text);
         }
     }

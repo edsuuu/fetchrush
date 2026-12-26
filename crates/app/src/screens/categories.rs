@@ -127,12 +127,11 @@ impl Categories {
             let belongs = |name: String| category(&name, categories).is_some_and(|c| c.name == item.name);
             let downloads = listing.state.downloads.iter();
             let data = Tab {
-                icon: category_icon(&item.name),
-                color: tokens.text_2,
+                icon: Some(category_icon(&item.name)),
                 text: &item.name,
                 count: downloads.filter(|download| belongs(shown_name(download))).count(),
                 chosen: self.current == Some(position),
-                icon_only: false,
+                width: Some(ui.available_width()),
             };
             if tab(ui, tokens, &data).clicked() {
                 *self = Self::from(categories, position);
@@ -153,7 +152,7 @@ impl Categories {
         ui.add_space(14.0);
         label(ui, tokens, "Pasta");
         ui.horizontal(|ui| {
-            let width = ui.available_width() - 102.0;
+            let width = ui.available_width() - 120.0;
             let names = ("Pasta", "Vazio usa o nome da categoria");
             input_of_width(ui, tokens, Id::unique("category-folder"), names, &mut self.folder, width);
             if button(ui, tokens, Weight::Common, icons::FOLDER, "Escolher").clicked() {

@@ -28,15 +28,15 @@
         <p>O servidor era o de teste do projeto, em 127.0.0.1, limitado a 1 MiB/s por conexão. Em um site de verdade, o ganho depende de o servidor limitar cada conexão.</p>
         <p>Com oito conexões, a prateleira segue o <a href="data/trace.json">traço gravado</a> de cada trecho.</p>
         <p>Com uma, avança por igual até o <a href="data/measurements.json">tempo medido</a>. A queda, a troca e o erro mostram só o que acontece, sem tempo, porque esses não foram medidos.</p>
-        <p>No programa, a lista mostra o mapa de cada arquivo. O painel de baixo mostra o que cada conexão está trazendo, a velocidade e quanto falta.</p>
+        <p>No programa, cada arquivo é uma faixa com a barra dele, quanto falta e a velocidade. A faixa escolhida abre e mostra o que cada conexão está trazendo.</p>
         <figure>
             <a href="media/window-dark.png">
                 <picture>
                     <source media="(prefers-color-scheme: light)" srcset="media/window-light.png">
-                    <img src="media/window-dark.png" width="2200" height="1440" loading="lazy" alt="Janela do Fetchrush com quatro downloads: um concluído e três baixando. O painel de detalhe mostra uma imagem do Ubuntu dividida em 8 trechos, cada um com sua porcentagem e velocidade.">
+                    <img src="media/window-dark.png" width="2200" height="1440" loading="lazy" alt="Janela do Fetchrush com abas por categoria e uma faixa por download. A primeira, uma imagem do Ubuntu em 73%, está aberta e mostra a porcentagem e a velocidade de cada conexão. À direita, a régua de 24 horas mostra a fila Madrugada, das 3h às 6h.">
                 </picture>
             </a>
-            <figcaption>Janela real no macOS, baixando de um servidor de teste neste computador. A imagem foi gravada pela própria janela.</figcaption>
+            <figcaption>Interface real do Fetchrush, renderizada fora da tela, com uma lista de exemplo.</figcaption>
         </figure>
     </section>
 

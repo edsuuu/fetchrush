@@ -46,11 +46,11 @@ npx playwright test
 
 ### Ferramentas
 
-As ferramentas do projeto são tarefas do `cargo xtask`: `rules` tira cada regra contra arquivo corrompido e confere que um teste falha, `measure` refaz a medida de 1 e 8 conexões e `capture` refaz os prints da janela (só no macOS). O vídeo sai de um teste, e a capa é um quadro dele:
+As ferramentas do projeto são tarefas do `cargo xtask`: `rules` tira cada regra contra arquivo corrompido e confere que um teste falha, `measure` refaz a medida de 1 e 8 conexões e `capture` refaz os prints da janela (só no macOS). O vídeo sai de um teste, e a capa é um quadro dele. Sem um Mac, `gh workflow run ci.yml -f images=true` refaz tudo no GitHub e deixa no artefato `window-images`.
 
 ```sh
 KITTEST_RECORD=1 cargo test -p fetchrush-app --features video --test walkthrough
-ffmpeg -y -ss 22 -i site/media/fetchrush.mp4 -frames:v 1 site/media/fetchrush-poster.png
+ffmpeg -y -ss 14.5 -i site/media/fetchrush.mp4 -frames:v 1 site/media/fetchrush-poster.png
 ```
 
 Os testes usam só `127.0.0.1`, nas portas 4751 a 4759, e pastas temporárias. Nunca apontam para a sua lista de downloads.

@@ -1,4 +1,4 @@
-//! `add` e `list` com outra instância segurando a pasta de dados: pela API dela, ou código 3.
+//! `add`, `list` e `remove` com outra instância segurando a pasta de dados: pela API dela, ou código 3.
 
 use std::fs;
 use std::io::Read;
@@ -173,14 +173,40 @@ fn criterion_39_what_the_other_instance_refuses_prints_one_line_and_nothing_is_a
     assert_eq!(text(&end.stdout), "nenhum download\n");
 }
 
+/// Quem está no ar é que para o download e solta os arquivos: o parcial só sai se a pessoa pedir.
+#[test]
+fn criterion_39_remove_uses_the_api_of_the_folder_holder() {
+    let scene = Scene::new();
+    let content = generate(9, 4 * 1024 * KIB);
+    for name in ["stays", "goes"] {
+        let mode = Mode { content: content.clone(), rate: Some(32 * KIB as u64), ..Mode::default() };
+        SERVER.publish(&format!("/remove/{name}.bin"), mode);
+    }
+    let [stays, goes] = ["stays", "goes"].map(|name| SERVER.url(&format!("/remove/{name}.bin")));
+    let _serve = scene.serve();
+    assert!(scene.fetchrush(&["add", &stays, &goes, "-o", "destination"]).status.success());
+    let partial = |name: &str| scene.destination().join(format!("{name}.bin.fetchrush"));
+    wait_until(|| partial("stays").exists() && partial("goes").exists());
+
+    for command in [&["remove", "1"][..], &["remove", "2", "--delete-partial"]] {
+        let end = scene.fetchrush_with_proxy(command);
+        assert!(end.status.success(), "{command:?}: {}", text(&end.stderr));
+        assert_eq!(text(&end.stdout), "");
+    }
+
+    assert_eq!(scene.list(), Vec::<Value>::new());
+    wait_until(|| !partial("goes").exists());
+    assert!(partial("stays").exists());
+    refused(&scene.fetchrush(&["remove", "1"]), 1, "erro: não há download 1\n");
+}
+
 #[test]
 fn criterion_39_with_the_folder_busy_the_other_commands_suggest_add() {
     let scene = Scene::new();
     let url = SERVER.url("/busy/a.bin");
     let _serve = scene.serve();
 
-    let commands: [&[&str]; 3] =
-        [&["download", &url, "-o", "destination"], &["remove", "1"], &["serve", "--until-done"]];
+    let commands: [&[&str]; 2] = [&["download", &url, "-o", "destination"], &["serve", "--until-done"]];
     for command in commands {
         refused(&scene.fetchrush(command), 3, WITH_SUGGESTION);
     }
@@ -188,7 +214,7 @@ fn criterion_39_with_the_folder_busy_the_other_commands_suggest_add() {
 }
 
 #[test]
-fn criterion_39_without_an_api_on_the_other_side_add_and_list_exit_with_code_3() {
+fn criterion_39_without_an_api_on_the_other_side_add_list_and_remove_exit_with_code_3() {
     let scene = Scene::new();
     let content = generate(9, 4 * 1024 * KIB);
     SERVER.publish("/no-api/slow.bin", Mode { content, rate: Some(32 * KIB as u64), ..Mode::default() });
@@ -199,6 +225,7 @@ fn criterion_39_without_an_api_on_the_other_side_add_and_list_exit_with_code_3()
 
     refused(&scene.fetchrush(&["add", &url]), 3, WITHOUT_API);
     refused(&scene.fetchrush(&["list"]), 3, WITHOUT_API);
+    refused(&scene.fetchrush(&["remove", "1"]), 3, WITHOUT_API);
 
     // Alguém na porta que aceita e não responde: desiste em 2 s.
     let mute = listen_in_range();

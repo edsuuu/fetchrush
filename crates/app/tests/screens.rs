@@ -92,6 +92,9 @@ fn queue_of_two_never_exceeds_two_and_stops_and_resumes_by_keyboard() {
     key(&mut window, Key::Enter);
     wait_for(&mut window, "dois andando", |window| downloads(window).iter().filter(|d| is_running(d)).count() == 2);
 
+    // Sem nada gravado ainda, não há progresso para a parada guardar.
+    wait_for(&mut window, "algo no disco", |window| downloads(window).iter().any(|d| d.downloaded > 0));
+
     open_queues_by_keyboard(&mut window);
     tab_until(&mut window, "Parar fila");
     key(&mut window, Key::Enter);

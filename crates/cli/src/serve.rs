@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fetchrush_engine::api::Api;
 use fetchrush_engine::domain::state::{Download, Status};
-use fetchrush_engine::{Error, Service, data_folder};
+use fetchrush_engine::{Error, Service, data_folder, readable_reason};
 use tokio::time::sleep;
 
 /// O serviço sem janela: filas, agenda e API até o Ctrl-C ou, com `until_done`, até acabar o que
@@ -87,7 +87,8 @@ async fn open_api(service: &Arc<Service>, port: u16) -> Option<Api> {
     match Api::open(Arc::clone(service), port).await {
         Ok(api) => Some(api),
         Err(error) => {
-            crate::warn(&format!("aviso: a porta {port} não abriu ({error}); servindo sem a API"));
+            let reason = readable_reason(&error.to_string());
+            crate::warn(&format!("aviso: a porta {port} não abriu ({reason}); servindo sem a API"));
             None
         }
     }

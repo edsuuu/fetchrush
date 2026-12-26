@@ -12,7 +12,7 @@ use crate::theme::{self, RADIUS, Tokens};
 use crate::{format, icons};
 
 /// Altura de uma linha do campo de endereços e quantas aparecem antes de rolar.
-const LINE: f32 = 18.0;
+const LINE: f32 = 21.0;
 const VISIBLE_ROWS: usize = 6;
 /// Quantos problemas são escritos por extenso. Os outros continuam marcados no campo.
 const WRITTEN_PROBLEMS: usize = 3;
@@ -105,7 +105,7 @@ impl Add {
             }
             ui.add_space(6.0);
             if let Some(reason) = &self.refusal {
-                let error = ui.scope(|ui| message(ui, icons::ERROR, tokens.error, reason)).response;
+                let error = ui.scope(|ui| message(ui, tokens, icons::ERROR, reason)).response;
                 components::announce(ui, &error, reason);
             } else if !problems.is_empty() {
                 self.point_out(ui, tokens, &problems, several);
@@ -117,7 +117,7 @@ impl Add {
             ui.add_space(14.0);
             label(ui, tokens, "Pasta");
             ui.horizontal(|ui| {
-                let width = ui.available_width() - 102.0;
+                let width = ui.available_width() - 120.0;
                 let id = Id::unique("folder");
                 let default_folder = settings.default_folder.as_deref().map(format::short_path);
                 let hint = format!("{}, separado por categoria", default_folder.as_deref().unwrap_or("Downloads"));
@@ -162,14 +162,14 @@ impl Add {
     fn field(&mut self, ui: &mut Ui, tokens: &Tokens, problems: &[(usize, String)]) -> eframe::egui::Response {
         let id = Id::unique("address");
         let rows = self.addresses.split('\n').count().clamp(1, VISIBLE_ROWS);
-        let height = rows as f32 * LINE + 10.0;
+        let height = rows as f32 * LINE + 11.0;
         let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
         let border = if ui.memory(|memory| memory.has_focus(id)) {
-            Stroke::new(2.0, tokens.orange_text)
+            Stroke::new(4.0, tokens.highlight)
         } else {
-            Stroke::new(1.0, tokens.control_border)
+            Stroke::new(2.0, tokens.text)
         };
-        ui.painter().rect(area, RADIUS, tokens.surface, border, StrokeKind::Inside);
+        ui.painter().rect_stroke(area, RADIUS, border, StrokeKind::Inside);
         let interior = area.shrink2(Vec2::new(8.0, 5.0));
         let mut mark = |ui: &Ui, text: &dyn TextBuffer, width: f32| {
             let mut job = LayoutJob::default();
@@ -177,11 +177,11 @@ impl Add {
             job.wrap.break_anywhere = true;
             for (index, line) in text.as_str().split_inclusive('\n').enumerate() {
                 let bad = problems.iter().any(|(number, _)| *number == index + 1);
-                let color = if bad { tokens.error } else { tokens.text };
-                let mut format = TextFormat::simple(theme::number(), color);
+                let mut format = TextFormat::simple(theme::body(), tokens.text);
                 format.line_height = Some(LINE);
                 if bad {
-                    format.underline = Stroke::new(1.0, tokens.error);
+                    format.background = tokens.marked;
+                    format.underline = Stroke::new(2.0, tokens.text);
                 }
                 job.append(line, 0.0, format);
             }
@@ -195,7 +195,7 @@ impl Add {
                 .id(id)
                 .frame(Frame::NONE)
                 .margin(0)
-                .font(theme::number())
+                .font(theme::body())
                 .hint_text("https://exemplo.org/arquivo.iso")
                 .desired_rows(1)
                 .desired_width(f32::INFINITY)
@@ -226,7 +226,7 @@ impl Add {
             text.push("Nada é adicionado até corrigir ou apagar.".to_owned());
         }
         let text = text.join("\n");
-        let error = ui.scope(|ui| message(ui, icons::ERROR, tokens.error, &text)).response;
+        let error = ui.scope(|ui| message(ui, tokens, icons::ERROR, &text)).response;
         components::announce(ui, &error, &text);
     }
 

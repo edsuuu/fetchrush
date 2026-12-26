@@ -6,9 +6,10 @@ use std::path::PathBuf;
 
 use common::{Window, board, busy, change, lines, listening, many, open, requests, selected, session};
 use eframe::egui::accesskit::{Action, Role};
-use eframe::egui::{Event, Key, Modifiers};
+use eframe::egui::{Event, Key, Modifiers, Pos2, Rect, ViewportId};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use fetchrush_app::bridge::{Board, List, Request};
+use fetchrush_engine::Timelike;
 use fetchrush_engine::domain::state::{Status, Theme};
 
 const SIZE: [f32; 2] = [1100.0, 720.0];
@@ -188,6 +189,20 @@ fn stalled_download_says_connecting_and_keeps_the_progress_in_sight() {
     window.get_by_label_contains("3,4 GiB de 4,7 GiB, esperando o servidor responder");
 }
 
+/// Sem download andando, ninguém mais pede quadro: a régua pede o da virada do minuto, e só ele.
+#[test]
+fn idle_window_asks_for_one_frame_at_the_turn_of_the_minute() {
+    let completed = session().swap_remove(8);
+    let mut board = board(vec![completed], Theme::Dark);
+    board.now = board.now.with_second(50).unwrap();
+    let window = open(board, SIZE, 1.0);
+    window.get_by_label("Agora, 21:40");
+
+    let delay = window.output().viewport_output[&ViewportId::ROOT].repaint_delay;
+
+    assert_eq!(delay.as_secs_f32().round(), 10.0, "{delay:?}");
+}
+
 #[test]
 fn unknown_size_never_becomes_a_percent() {
     let only = session().into_iter().filter(|(download, _)| download.id == 3).collect();
@@ -223,6 +238,37 @@ fn five_thousand_items_draw_only_the_visible_rows() {
     assert!(names.last().unwrap().0.starts_with("gravacao-de-campo-04999"), "{names:?}");
     assert_eq!(selected(&window), ["gravacao-de-campo-04999.flac"]);
     assert!(focused(&window).starts_with("gravacao-de-campo-04999"));
+}
+
+/// A lista encurta com a rolagem no fim: no quadro seguinte o egui ainda entrega a rolagem antiga.
+#[test]
+fn list_that_shrinks_while_scrolled_to_the_end_keeps_rows_in_sight() {
+    let at_the_end = |items, size| {
+        let mut window = open(board(items, Theme::Dark), size, 1.0);
+        key(&mut window, Key::End);
+        window
+    };
+    let rows_in_sight = |window: &Window, size: [f32; 2]| {
+        let screen = Rect::from_min_size(Pos2::ZERO, size.into());
+        window.get_all_by_role(Role::Row).filter(|row| screen.contains(row.rect().center())).count()
+    };
+    for (items, size, filter, expected) in [
+        (session(), SIZE, "Com erro, 1", 1..=1),
+        (session(), [760.0, 560.0], "Música, 1", 1..=1),
+        (many(5_000), SIZE, "Pausados, 417", 5..=20),
+    ] {
+        let mut window = at_the_end(items, size);
+        window.get_by_label(filter).click();
+        window.run();
+        let rows = rows_in_sight(&window, size);
+        assert!(expected.contains(&rows), "{filter}: {rows} linhas à vista");
+    }
+
+    // Remover quase tudo encurta do mesmo jeito.
+    let mut window = at_the_end(many(5_000), SIZE);
+    change(&mut window, |listing| listing.state.downloads.truncate(2));
+    window.run();
+    assert_eq!(rows_in_sight(&window, SIZE), 2);
 }
 
 #[test]
@@ -352,17 +398,31 @@ fn pasting_an_address_opens_the_form_and_other_text_explains() {
 }
 
 #[test]
-fn column_click_sorts_and_the_filter_leaves_no_hidden_selection() {
+fn choosing_an_order_sorts_and_the_filter_leaves_no_hidden_selection() {
     let mut window = open_session();
     let first = |window: &Window| lines(window)[0].0.split(',').next().unwrap().to_owned();
-    let click = |window: &mut Window| {
-        window.get_by_role_and_label(Role::ColumnHeader, "Nome").click();
+    let order = |window: &mut Window, choice: &str| {
+        window.get_by_label_contains("Ordem: ").click();
+        window.run();
+        window.get_by_role_and_label(Role::RadioButton, choice).click();
         window.run();
         first(window)
     };
-    assert_eq!(click(&mut window), "acervo-de-mapas-1970.zip");
-    assert_eq!(click(&mut window), "ubuntu-26.04-desktop-arm64.iso");
-    assert_eq!(click(&mut window), "ubuntu-26.04-desktop-arm64.iso");
+    assert_eq!(order(&mut window, "Nome"), "acervo-de-mapas-1970.zip");
+    window.get_by_label("Ordem: nome");
+    assert_eq!(order(&mut window, "Nome, crescente"), "ubuntu-26.04-desktop-arm64.iso");
+    for (choice, on_top) in [
+        ("Tamanho", "acervo-de-mapas-1970.zip"),
+        ("Progresso", "acervo-de-mapas-1970.zip"),
+        ("Estado", "ubuntu-26.04-desktop-arm64.iso"),
+        ("Velocidade", "big-buck-bunny-1080p.mp4"),
+        ("Tempo restante", "ubuntu-26.04-desktop-arm64.iso"),
+        ("Fila", "ubuntu-26.04-desktop-arm64.iso"),
+        ("Chegada", "ubuntu-26.04-desktop-arm64.iso"),
+    ] {
+        assert_eq!(order(&mut window, choice), on_top, "{choice}");
+        window.get_by_label(&format!("Ordem: {}", choice.to_lowercase()));
+    }
 
     window.get_by_label_contains("Pausados").click();
     window.run();
@@ -370,6 +430,41 @@ fn column_click_sorts_and_the_filter_leaves_no_hidden_selection() {
     assert!(selected(&window).is_empty());
     key(&mut window, Key::Delete);
     assert!(window.query_by_label("Cancelar").is_none(), "nada selecionado, nada a remover");
+}
+
+/// A aba, o estado e a fila se somam. Trocar de aba solta os outros dois.
+#[test]
+fn tab_status_and_queue_filter_together() {
+    let mut window = open_session();
+    let click = |window: &mut Window, name: &str| {
+        window.get_by_label(name).click();
+        window.run();
+        lines(window).len()
+    };
+    assert_eq!(click(&mut window, "Compactados, 3"), 3);
+    assert_eq!(click(&mut window, "Ativos, 2"), 2);
+    assert_eq!(click(&mut window, "Principal, 12"), 2);
+    assert_eq!(click(&mut window, "Ativos, 2"), 3, "o segundo clique solta o estado");
+    assert_eq!(click(&mut window, "Vídeos, 2"), 2);
+    assert_eq!(click(&mut window, "Pausados, 0"), 0);
+    window.get_by_label("Mostrar todos").click();
+    window.run();
+    assert!(lines(&window).len() > 5);
+}
+
+/// Critério 21: o detalhe abre e fecha dentro da faixa sem o mouse, e continua inteiro na vista.
+#[test]
+fn lane_opens_in_place_and_esc_closes_it() {
+    let mut window = open(board(session(), Theme::Light), [760.0, 480.0], 1.0);
+    for _ in 0..5 {
+        key(&mut window, Key::ArrowDown);
+    }
+    assert_eq!(selected(&window), ["debian-13.2.0-amd64-netinst.iso"]);
+    let (retry, footer) = (window.get_by_label("Conexões").rect(), 480.0 - 52.0);
+    assert!(retry.bottom() <= footer, "o detalhe ficou fora da vista: {retry:?}");
+    key(&mut window, Key::Escape);
+    assert!(selected(&window).is_empty());
+    assert!(window.query_by_label("Conexões").is_none());
 }
 
 /// O `egui_kittest` não acusa uma área clicável desenhada à mão que esqueceu o nome.

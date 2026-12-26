@@ -278,6 +278,34 @@ async fn criterion_26_when_the_file_is_unreachable_replies_422_and_creates_no_do
     assert_eq!(fixture.scene.files(), Vec::<String>::new());
 }
 
+/// A extensão mostra este texto como veio.
+#[cfg(feature = "tls")]
+#[tokio::test]
+async fn criterion_26_unknown_certificate_is_told_in_portuguese() {
+    LazyLock::force(&SERVER);
+    let (https, _) = fetchrush_faults::Server::https_in_range();
+    let fixture = Fixture::new().await;
+
+    let body = json!({ "url": https.url("/422/secure.bin"), "take_over": true, "size": KIB });
+    let (status, body) = fixture.add(body).await;
+
+    let expected = "a conexão segura foi recusada: o certificado do servidor não é de confiança";
+    assert_eq!((status, reason(&body)), (422, expected));
+    assert_eq!(fixture.downloads(), []);
+}
+
+#[tokio::test]
+async fn unreadable_request_and_taken_port_are_told_in_portuguese() {
+    let fixture = Fixture::new().await;
+    let (_, body) = fixture.add(json!({ "url": "http://127.0.0.1/a", "take_ove": true })).await;
+    assert_eq!(reason(&body), "pedido inválido: o corpo não é o que a API espera");
+
+    let other = Scene::new();
+    let service = Arc::new(Service::open(&other.root.path().join("data"), timings()).unwrap());
+    let error = Api::open(service, fixture.api.port()).await.err().unwrap();
+    assert_eq!(error.to_string(), "outro programa já usa essa porta");
+}
+
 #[tokio::test]
 async fn criterion_26_server_that_misses_the_deadline_gives_422() {
     let fixture = Fixture::with(Timings { take_over_probe: Duration::from_millis(300), ..timings() }).await;
@@ -316,4 +344,21 @@ async fn criterion_29b_login_page_from_the_context_menu_ends_in_error_without_fi
     assert_eq!(fixture.finish(1).await, Status::Error { reason });
     assert!(!Path::new(&fixture.scene.destination().join("report.zip")).exists());
     assert_eq!(fixture.scene.files(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn remove_takes_out_of_the_list_and_refuses_what_it_does_not_understand() {
+    let fixture = Fixture::new().await;
+    publish("/remove/a.bin", KIB, |_| {});
+    assert_eq!(fixture.add(json!({ "url": SERVER.url("/remove/a.bin") })).await.0, 201);
+    let remove = async |path: &str| respond(fixture.ask(Method::DELETE, &format!("/v1/downloads/{path}"))).await;
+
+    for (path, expected) in [("9", 404), ("x", 400), ("", 400), ("1?delete_partal=true", 400), ("1?", 400)] {
+        assert_eq!(remove(path).await.0, expected, "{path}");
+    }
+    assert_eq!(respond(fixture.without_token(Method::DELETE, "/v1/downloads/1")).await.0, 401);
+    assert_eq!(fixture.downloads().len(), 1);
+
+    assert_eq!(remove("1").await.0, 200);
+    assert_eq!(fixture.downloads(), []);
 }

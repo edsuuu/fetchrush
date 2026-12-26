@@ -385,3 +385,41 @@ O que mudou entre o plano e a execução:
 | O critério 30 passa com o macOS provado só localmente | No CI ele só entra em execução manual, com a opção ligada, e ela não foi disparada |
 | A pasta padrão de `add` e de `download` continua diferente, e o README diz | É regra do produto: `download` age como `curl`, na pasta em que a pessoa está; `add` entrega à fila, que não tem pasta atual |
 | O `CONTRIBUTING.md` deixou de pedir os três navegadores antes do PR | O `page` já roda no PR e guarda as fotos. O comando local continua lá, como opção |
+
+## Janela no desenho da ficha (26/12/2026)
+
+A janela não seguia a ficha de desenho do projeto, que a página já segue. O que era diferente:
+
+| Ficha | Janela de antes |
+|---|---|
+| Abas de categoria no topo, com a contagem; estado filtra dentro da aba | Lateral com estados, categorias e filas |
+| Faixas de 56 px sem cabeçalho, com a barra na metade da largura | Tabela de 7 colunas, linha de 28 px, barra de 12 px |
+| Detalhe dentro da faixa, trecho por trecho | Painel embaixo da lista |
+| Coluna "Fila e agenda" com régua de 24 horas | Não existia |
+| Kanit 700 e 800 itálico | Big Shoulders e IBM Plex Mono, com título de diálogo em caixa alta |
+| Claro com fundo laranja; seis cores | Claro branco e cinza, com verde e vermelho |
+| Canto reto, corte de 2 px em 200 ms, ritmo constante | Canto de 4 px, corte de 450 ms com lâmina |
+
+O que ficou decidido:
+
+| Decisão | Motivo |
+|---|---|
+| O que falta da barra é só contorno | No tema claro era quase preto e chamava mais que o que já tinha chegado |
+| Concluído é uma linha de 6 px, e não uma barra cheia | Olhando a primeira imagem, os concluídos chamavam mais que os que andavam |
+| Erro e aviso sem cor própria: ícone, texto forte e hachura | A ficha tem seis cores, e vermelho sobre laranja não passa no contraste |
+| O texto continua em IBM Plex Sans | O egui precisa de uma fonte embutida, e com a do sistema a imagem conferida mudaria de um computador para outro |
+| Kanit convertida dos WOFF2 que já estavam em `site/fonts/` | Nada foi baixado. Somas em `assets/README.md` |
+| Na janela o algarismo da Kanit fica na largura dele, ao contrário da página | Em casa de largura fixa, `0:11` saía `0:1 1` e parecia erro de digitação. O número é alinhado à direita e muda uma vez por segundo |
+| O menu "Ordem" mantém as sete ordens da tabela | A ficha tira o cabeçalho, e o critério 20 pede ordenar por qualquer coluna |
+| Trocar de aba solta o estado e a fila | Aba nova que abre vazia por causa de um filtro esquecido parece defeito |
+| Abaixo de 640 px de lista a barra ocupa um terço | Com metade, sobravam sete letras do nome |
+| `remove` ganhou `DELETE /v1/downloads/<id>` na API | A causa era essa: quem segura a trava é a janela, e a API dela não tinha como remover. Vale no lugar da decisão da revisão do plano |
+| Motivo da rede traduzido na hora de mostrar, em `readable_reason` | O estado guarda o texto técnico, que é o que ajuda a achar o defeito. Texto que a tabela não conhece vira "falha na conexão", nunca inglês na tela |
+| A API também traduz, num ponto só: a saída de todo pedido recusado (`Context::respond`) | A extensão mostra o texto como veio, e o certificado recusado chegava como "invalid peer certificate: UnknownIssuer" |
+| Motivo de disco entrou na tabela, e corpo que a API não lê ou porta que não abre têm frase própria | Eram os outros caminhos da API com texto do sistema ou da biblioteca. Quem escreve um cliente perde o detalhe do JSON inválido: os campos estão em `architecture.md` |
+| "A pasta não está acessível" não cita mais o erro do sistema | A frase já diz o que fazer, e o erro vinha em inglês no meio dela |
+| A régua pede um quadro na virada do minuto, em segundo inteiro | Sem isso o horário congelava com a janela parada. O atraso é de menos de 1 s, e a janela parada desenha uma vez por minuto |
+| Trecho com menos de 4 px vira um traço de 2 px na barra | Os dois cortes cobriam o trecho inteiro, e o recém-dividido sumia. Nessa largura não dá para ver quanto dele chegou: o detalhe mostra |
+| A página mostra a lista de exemplo, e não mais a foto da janela real | No GitHub a janela real sai em 1024 px, sem densidade dobrada. Ela fica em `docs/evidence/design/window-*.png`, como prova |
+| Imagens e vídeo refeitos no GitHub, pela opção `images` do `ci` | Neste Mac, tela e gravação não rodam |
+| O tema de fábrica continua escuro | A ficha diz claro. Mudar troca a cara do programa para quem já usa: é decisão do dono |
