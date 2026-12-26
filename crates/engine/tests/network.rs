@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use common::*;
 use fetchrush_engine::{Category, Completed, Control, Error, Limit, Request, Timings, download};
 use fetchrush_faults::{Body, Mode};
+use tokio::sync::watch;
 use tokio::time::sleep;
 
 async fn download_request(request: &Request) -> Result<Completed, Error> {
@@ -26,24 +27,43 @@ async fn until_downloading(control: &Control, bytes: usize) {
     }
 }
 
+/// Para quem mede a rede. O andamento só conta o que foi escrito, e cada gravação do diário para o
+/// escritor até o disco responder: num computador ocupado, segundos.
+fn without_disk_pauses() -> Timings {
+    Timings { save_journal: DEADLINE, silence: DEADLINE, ..timings() }
+}
+
+/// O relógio é o do servidor: a cada segundo dele, cada conexão entrega mais 1 MiB. O segundo seguinte só
+/// começa quando o disco tem o que todas as conexões pedidas trazem num segundo; com uma a menos, nunca.
+/// O tempo do processo inteiro quem mede é o `cargo xtask measure`.
 #[tokio::test]
 async fn criterion_11_eight_connections_are_4_times_faster_than_one() {
-    let measure = async |connections: usize| {
+    let seconds = async |connections: usize| {
         let scene = Scene::new();
         let path = format!("/c11/{connections}.bin");
-        let (source, _) = publish(&path, 32 * MIB, |mode| mode.rate = Some(MIB as u64));
+        let (clock, allowance) = watch::channel(0);
+        let (source, _) = publish(&path, 32 * MIB, |mode| mode.allowance = Some(allowance));
         let request = Request { connections, ..scene.request(&SERVER.url(&path)) };
-        let began = Instant::now();
-        let completed = download_request(&request).await.unwrap();
-        let time = began.elapsed();
-        same_sha(&completed.path, &source);
-        time
+        let (timings, control) = (without_disk_pauses(), Control::default());
+        let clock = async {
+            let mut passed = 0;
+            while control.snapshot().downloaded < 32 * MIB as u64 {
+                passed += 1;
+                clock.send_replace((passed * MIB) as u64);
+                until_downloading(&control, (passed * connections * MIB).min(32 * MIB)).await;
+            }
+            passed
+        };
+        let (completed, passed) =
+            within_deadline(async { tokio::join!(download(&request, &timings, &control), clock) }).await;
+        same_sha(&completed.unwrap().path, &source);
+        passed
     };
 
-    let (one, eight) = tokio::join!(measure(1), measure(8));
+    let (one, eight) = tokio::join!(seconds(1), seconds(8));
 
-    println!("critério 11: 1 conexão {one:?}, 8 conexões {eight:?}");
-    assert!(eight <= one / 4, "1 conexão: {one:?}; 8 conexões: {eight:?}");
+    println!("critério 11: 1 conexão {one} s, 8 conexões {eight} s");
+    assert!(one == 32 && eight <= one / 4, "1 conexão: {one} s; 8 conexões: {eight} s");
 }
 
 #[tokio::test]
@@ -75,7 +95,7 @@ async fn criterion_13_global_limit_applies_to_the_sum_and_changes_at_once() {
     let scenes = [Scene::new(), Scene::new()];
     let limit = Arc::new(Limit::new(per_second(MIB)));
     let controls = [(); 2].map(|()| Control::with_global_limit(Arc::clone(&limit)));
-    let timings = timings();
+    let timings = without_disk_pauses();
     let downloads = ["/c13/a.bin", "/c13/b.bin"].into_iter().zip(&scenes).zip(&controls);
     let downloads = downloads.map(|((path, scene), control)| {
         publish(path, 64 * MIB, |_| {});
@@ -116,7 +136,7 @@ async fn criterion_13_pausing_one_download_does_not_slow_the_others() {
     let limit = Arc::new(Limit::new(per_second(MIB)));
     let scenes = [Scene::new(), Scene::new()];
     let controls = [(); 2].map(|()| Control::with_global_limit(Arc::clone(&limit)));
-    let timings = timings();
+    let timings = without_disk_pauses();
     let downloads = ["/c13-pause/a.bin", "/c13-pause/b.bin"].into_iter().zip(&scenes).zip(&controls);
     let downloads = downloads.map(|((path, scene), control)| {
         publish(path, 64 * MIB, |_| {});
@@ -454,7 +474,7 @@ async fn page_on_resume_or_midway_keeps_the_progress() {
     let (source, route) = publish("/expired/disk.iso", 4 * MIB, with_rate);
     let file = Mode { content: Arc::clone(&source), rate: Some(MIB as u64), ..Mode::default() };
 
-    scene.download_until("/expired/disk.iso", MIB).await;
+    scene.download_until(&route, "/expired/disk.iso", MIB).await;
     route.change(|mode| *mode = Mode::page());
     let on_resume = scene.download("/expired/disk.iso").await;
 
