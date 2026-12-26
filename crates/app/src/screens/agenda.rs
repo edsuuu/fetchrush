@@ -1,5 +1,7 @@
 //! A coluna "Fila e agenda": as filas, que filtram a lista, e a régua das 24 horas com quem tem horário.
 
+use std::time::Duration;
+
 use eframe::egui::accesskit::Role;
 use eframe::egui::{Align2, Color32, Id, Rangef, Rect, RichText, Sense, StrokeKind, Ui, Vec2, WidgetInfo, pos2};
 use fetchrush_engine::domain::state::{Queue, Status};
@@ -167,4 +169,6 @@ fn mark_now(ui: &mut Ui, tokens: &Tokens, across: Rangef, y: f32, now: NaiveDate
     ui.painter().rect_filled(block, 0.0, tokens.highlight);
     let corner = Align2::CENTER_CENTER.align_size_within_rect(label.size(), block).min;
     ui.painter().galley(corner, label, tokens.on_highlight);
+    // Com a janela parada ninguém mais pede quadro, e o horário congelaria.
+    ui.ctx().request_repaint_after(Duration::from_secs(u64::from(60 - now.second())));
 }
