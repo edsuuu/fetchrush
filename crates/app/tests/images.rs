@@ -46,6 +46,9 @@ fn save(results: &mut SnapshotResults, window: &mut Window, name: &str) {
 }
 
 fn select(window: &mut Window, name: &str) {
+    // A faixa que abre sozinha empurra as outras para fora da janela baixa.
+    window.key_press(Key::Escape);
+    window.run();
     window.get_all_by_label_contains(name).next().unwrap().click();
     window.run();
 }
