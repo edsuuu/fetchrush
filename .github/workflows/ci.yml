@@ -12,6 +12,10 @@ on:
         description: Testar também no macOS
         type: boolean
         default: false
+      images:
+        description: Em vez de testar, refazer as imagens e o vídeo da janela
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,7 +31,32 @@ env:
   AWS_LC_SYS_PREBUILT_NASM: "1"
 
 jobs:
+  # Quem baixa o artefato olha cada imagem antes de trocar as do repositório.
+  images:
+    if: inputs.images
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install 1.97.1 --profile minimal
+      - run: cargo test -p fetchrush-app --test images --locked
+        env:
+          UPDATE_SNAPSHOTS: "1"
+      - run: cargo xtask capture
+      - run: brew install ffmpeg
+      - run: cargo test -p fetchrush-app --features video --test walkthrough --locked
+        env:
+          KITTEST_RECORD: "1"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: window-images
+          path: |
+            docs/evidence/design/app-*.png
+            site/media
+
   test:
+    if: ${{ !inputs.images }}
     strategy:
       fail-fast: false
       matrix:
