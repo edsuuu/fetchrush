@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, work/english]
     # Página e documentação não mudam o que é testado aqui; a página tem o `page.yml`.
-    paths-ignore: [site/**, docs/**, "**.md", qa/site.spec.ts, qa/page-audit.ts]
+    paths-ignore: [site/**, docs/**, "**.md", qa/site.spec.ts, qa/site-server.ts, qa/page-audit.ts]
   pull_request:
   workflow_dispatch:
     inputs:

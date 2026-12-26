@@ -297,3 +297,13 @@ Tomadas no planejamento, sem aprovação humana. O que falta: provar o Ctrl-C no
 | Kanit | baixar do repositório de fontes; pacote `@fontsource/kanit` | O pacote, aberto numa pasta temporária: já traz WOFF2 e a licença OFL. Só os arquivos 700 e 800 itálico entram em `site/fonts/`; nada entra no `package.json` |
 | Janela do aplicativo | refazer agora, como a ficha pede; deixar | Fica como está. O pedido desta rodada é a página. A janela em raias, as abas de categoria e a Kanit no aplicativo ficam em aberto, na validação |
 | Histórico com `Co-Authored-By` em dois commits | reescrever; deixar | Deixar. Reescrever pede `push --force`, que está proibido |
+
+### CI na branch e Ctrl-C no Windows (etapa 1)
+
+| Decisão | Motivo |
+|---|---|
+| O Ctrl-C do teste no Windows ficou com o PowerShell. `windows-sys` não entrou | Os quatro testes `criterion_24_ctrl_c_*` passaram no Windows na primeira execução do CI (51869245494) |
+| O PowerShell abre com `-InputFormat None`, e a resposta dele tem prazo de 60 s | Com a entrada num cano, ele mesmo pode ler o pedido antes do roteiro. Sem prazo, um PowerShell mudo prenderia o teste até o fim do job |
+| Prazo de 60 min no job `test` e de 30 min no `page` | O padrão do GitHub é de 6 horas, e o minuto de Windows conta em dobro. O job de Windows levou 35 min |
+| `page.yml` também roda em PR que mexa na página | O job já rodava em PR dentro do `ci.yml`; sem isso, a mudança de quem contribui ficaria sem teste |
+| O servidor de teste da página manda `Content-Length` e `Accept-Ranges` | É o que uma hospedagem de verdade manda. O WebKit do Linux não tocou o vídeo na primeira execução, com a resposta em pedaços e sem tamanho |

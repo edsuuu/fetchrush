@@ -86,7 +86,9 @@ export class PageAudit {
             while (video.currentTime === 0) await wait(50);
         };
         const stuck = wait(15_000).then(() => {
-            throw new Error('o vídeo não tocou em 15 s');
+            const { readyState, networkState, paused, currentSrc, error } = video;
+            const state = JSON.stringify({ readyState, networkState, paused, currentSrc, error: error?.message });
+            throw new Error(`o vídeo não tocou em 15 s: ${state}`);
         });
         await Promise.race([advance(), stuck]);
         const played = video.currentSrc;
