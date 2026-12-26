@@ -127,13 +127,14 @@ pre { margin: 1em 0 0; white-space: pre-wrap; line-height: 1.6; padding: 16px 20
     :root { --shelf-height: 128px; }
     .shelf { align-items: end; padding-bottom: 8px; }
     .item { grid-template: "name clock" 28px "state state" 28px "bar bar" 44px / minmax(0, 1fr) auto; gap: 3px 12px; }
-    .shelf:has(.button:not([hidden])) .bar { margin-right: calc(10.5rem + 12px); }
-    .shelf .button { position: absolute; right: var(--margin); bottom: 8px; width: 10.5rem; padding: 0; }
+    .clock { min-width: 0; }
+    .shelf:has(.button:not([hidden])) .bar { margin-right: calc(11rem + 12px); }
+    .shelf .button { position: absolute; right: var(--margin); bottom: 8px; width: 11rem; padding: 0; }
 }
 @media (max-width: 599px) {
     .bar { grid-template: 1fr 1fr / repeat(4, 1fr); }
 }
-@media (max-width: 359px) { .shelf { font-size: 1.125rem; } }
+@media (max-width: 359px) { .shelf { font-size: 1.125rem; } .item { column-gap: 8px; } }
 
 @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }

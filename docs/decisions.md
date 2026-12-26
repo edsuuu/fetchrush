@@ -346,3 +346,18 @@ ee9e1899c5da60095f58e5106352141473e939a77a39b74cd4d9740088a4389d  kanit-latin-70
 89d4db450fbbc969f67c812452c80168445ff9e5293b6c7d6d32645c496edaa1  kanit-latin-ext-700-italic.woff2
 84c2ec68b96030f505b01f6193f46060d15a13ccd39168298915f34505f69cb4  kanit-latin-ext-800-italic.woff2
 ```
+
+### Página conferida nas fotos (etapa 4)
+
+Quem conferiu não desenhou a página. O que as fotos mostraram e o que mudou:
+
+| Decisão | Motivo |
+|---|---|
+| Nenhuma letra do texto abaixo de 20 px. Na prateleira também, com duas exceções: o botão (18 px) e a tela com menos de 360 px (18 px) | Os comandos saíam com 16 px no celular, porque o `.9em` do `pre` e o do `code` se multiplicavam, e a prateleira também. Em 320 px, "recomeçou: arquivo mudou" não cabe em uma linha com 20 px |
+| O parágrafo de links e os títulos têm pelo menos 24 px. A ficha pede 22 px no título | Os 44 px de toque abriam uma entrelinha de 2,3 vezes no celular, e parecia texto em espaço duplo |
+| Saiu a segunda frase da abertura ("Corta o arquivo em pedaços...") | Repetia o título, e em 320 px empurrava o primeiro link para trás da prateleira |
+| O sinal de concluído é um caractere preso por espaço que não quebra | Desenhado com borda, ele caía sozinho na linha de baixo em 375 px |
+| Os comandos só quebram em espaço ou depois de uma barra do endereço (`<wbr>`) | Em 375 px saía "fetc" em uma linha e "hrush" na outra |
+| "concluído após a queda", "concluído, arquivo novo" e "recomeçou: arquivo mudou" | Os textos de antes não cabem em uma linha com a letra maior |
+| Saiu o `npm run record`: as fotos da página no repositório vêm do artefato `page-photos` do CI | Teste de navegador não roda no Mac, e a mesma foto saía de dois lugares |
+| Na foto da página inteira a janela cresce até a altura da página | Antes a prateleira, que é presa na tela, saía no meio do texto |

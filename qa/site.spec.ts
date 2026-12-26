@@ -56,7 +56,8 @@ class Visit {
         const viewport = this.page.viewportSize()!;
         const height = await this.page.evaluate(() => document.documentElement.scrollHeight);
         await this.page.setViewportSize({ width: viewport.width, height });
-        await this.page.waitForFunction(() => document.querySelector('video')!.readyState > 0);
+        await this.page.waitForFunction(() => document.querySelector('video')!.networkState === HTMLMediaElement.NETWORK_IDLE, undefined, { timeout: 5_000 })
+            .catch(() => console.warn(`${name}: o vídeo saiu na foto ainda carregando`));
         await this.photo(name);
         await this.page.setViewportSize(viewport);
     }
