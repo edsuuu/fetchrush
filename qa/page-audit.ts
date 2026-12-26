@@ -82,6 +82,7 @@ export class PageAudit {
         const video = document.querySelector('video')!;
         const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
         const advance = async () => {
+            video.scrollIntoView({ behavior: 'instant' });
             await video.play();
             while (video.currentTime === 0) await wait(50);
         };
@@ -93,6 +94,7 @@ export class PageAudit {
         await Promise.race([advance(), stuck]);
         const played = video.currentSrc;
         video.load();
+        scrollTo({ top: 0, behavior: 'instant' });
         return [video.poster, played, ...[...document.images].map((image) => image.currentSrc)]
             .filter((address) => address.includes('/media/'))
             .map((address) => address.split('/media/')[1]);

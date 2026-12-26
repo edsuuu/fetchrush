@@ -24,14 +24,13 @@ export class SiteServer {
             const file = join(SiteServer.FOLDER, path.endsWith('/') ? `${path}index.html` : path);
             if (!file.startsWith(SiteServer.FOLDER + sep) || !existsSync(file)) return response.writeHead(404).end();
             const content = readFileSync(file);
-            const headers = { 'Content-Type': SiteServer.TYPES[extname(file)] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes' };
+            const type = { 'Content-Type': SiteServer.TYPES[extname(file)] ?? 'application/octet-stream' };
             const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
-            if (!range) return response.writeHead(200, { ...headers, 'Content-Length': content.length }).end(content);
+            if (!range) return response.writeHead(200, type).end(content);
             const start = Number(range[1]);
             const end = Math.min(Number(range[2] || Infinity), content.length - 1);
-            const part = content.subarray(start, end + 1);
-            const contentRange = `bytes ${start}-${end}/${content.length}`;
-            return response.writeHead(206, { ...headers, 'Content-Length': part.length, 'Content-Range': contentRange }).end(part);
+            response.writeHead(206, { ...type, 'Content-Range': `bytes ${start}-${end}/${content.length}` });
+            return response.end(content.subarray(start, end + 1));
         });
     }
 }

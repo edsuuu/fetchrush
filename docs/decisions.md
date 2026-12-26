@@ -306,4 +306,4 @@ Tomadas no planejamento, sem aprovação humana. O que falta: provar o Ctrl-C no
 | O PowerShell abre com `-InputFormat None`, e a resposta dele tem prazo de 60 s | Com a entrada num cano, ele mesmo pode ler o pedido antes do roteiro. Sem prazo, um PowerShell mudo prenderia o teste até o fim do job |
 | Prazo de 60 min no job `test` e de 30 min no `page` | O padrão do GitHub é de 6 horas, e o minuto de Windows conta em dobro. O job de Windows levou 35 min |
 | `page.yml` também roda em PR que mexa na página | O job já rodava em PR dentro do `ci.yml`; sem isso, a mudança de quem contribui ficaria sem teste |
-| O servidor de teste da página manda `Content-Length` e `Accept-Ranges` | É o que uma hospedagem de verdade manda. O WebKit do Linux não tocou o vídeo na primeira execução, com a resposta em pedaços e sem tamanho |
+| O teste rola até o vídeo da página antes de tocá-lo | O WebKit do Linux não anda o vídeo que está fora da tela: numa sonda no CI, o mesmo arquivo tocou à vista e ficou em 0 s com 3000 px acima dele. Quem visita clica no vídeo que está vendo; a página não mudou |
