@@ -14,12 +14,37 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo test -p fetchrush-engine --test chaos --test properties -- --include-ignored   # motor
 cargo test -p fetchrush-cli --test kill -- --include-ignored                             # linha de comando
-(cd qa && npm ci && npx playwright install chromium firefox webkit)                  # só na primeira vez
-(cd qa && npx playwright test)                                                       # extensão e site
 node --test qa/shelf.test.ts                                                            # tempos da prateleira, sem navegador
 ```
 
-Quem muda `site/` troca as fotos `docs/evidence/design/site-*.png` pelas do artefato `page-photos`, que o workflow `page` guarda a cada execução.
+O resto roda no GitHub, em dois workflows:
+
+| Workflow | O que testa | Quando roda |
+|---|---|---|
+| `ci` | formatação, clippy, a suíte inteira, os testes longos, a versão final e a extensão no Chromium, em Linux e Windows. Guarda os binários de cada sistema | todo PR; na `main`, quando muda algo além da página e da documentação |
+| `page` | a página em Chromium, Firefox e WebKit, de 320 a 1920 px, nos dois temas | quando muda `site/`, `qa/` ou o design system |
+
+O macOS só entra no `ci` quando ele é disparado à mão com a opção ligada: rode a suíte no seu.
+
+### Ver a página sem abrir navegador
+
+O `page` guarda por 14 dias as fotos tiradas no Chromium, no artefato `page-photos`:
+
+```sh
+gh run list --workflow page --limit 5
+gh run download ID -n page-photos -D qa/test-results/photos
+```
+
+`{light,dark}-{largura}-fold.png` é a primeira dobra, `-full` a página inteira e `shelf-*` os estados da prateleira. Quem muda `site/` troca com elas as `docs/evidence/design/site-*.png`.
+
+Para rodar os mesmos testes no seu computador, o que abre os três navegadores sem janela:
+
+```sh
+cd qa && npm ci && npx playwright install chromium firefox webkit
+npx playwright test
+```
+
+### Ferramentas
 
 As ferramentas do projeto são tarefas do `cargo xtask`: `rules` tira cada regra contra arquivo corrompido e confere que um teste falha, `measure` refaz a medida de 1 e 8 conexões e `capture` refaz os prints da janela (só no macOS). O vídeo sai de um teste, e a capa é um quadro dele:
 

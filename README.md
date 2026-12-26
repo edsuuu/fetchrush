@@ -19,9 +19,9 @@ Ainda não há instalador: compile do código. É preciso o [Rust](https://rustu
 
 | Sistema | O que mais é preciso | Situação |
 |---|---|---|
-| macOS (Apple Silicon) | ferramentas de linha de comando da Apple (`xcode-select --install`) | testado |
-| Windows | ferramentas de compilação do Visual Studio (C++). Sem o NASM instalado, defina `AWS_LC_SYS_PREBUILT_NASM=1` | compila em `cargo check`; não foi executado |
-| Linux | um compilador C (`build-essential` no Ubuntu); para a janela, um ambiente gráfico com fontconfig, libxkbcommon e Vulkan ou OpenGL | não testado |
+| macOS (Apple Silicon) | ferramentas de linha de comando da Apple (`xcode-select --install`) | testado, com a janela aberta |
+| Windows | ferramentas de compilação do Visual Studio (C++). Sem o NASM instalado, defina `AWS_LC_SYS_PREBUILT_NASM=1` | compilado e testado no CI; ninguém abriu a janela |
+| Linux | um compilador C (`build-essential` no Ubuntu); para a janela, um ambiente gráfico com fontconfig, libxkbcommon e Vulkan ou OpenGL | compilado e testado no CI (Ubuntu); ninguém abriu a janela |
 
 ```sh
 git clone https://github.com/edsuuu/fetchrush
@@ -76,6 +76,8 @@ cargo run --release -p fetchrush-cli -- list
 | `fetchrush list [--json]` | Mostra os downloads |
 | `fetchrush remove ID [--delete-partial]` | Tira da lista. Arquivo concluído não é apagado |
 
+Sem `-o`, os dois gravam em lugares diferentes: `download` usa a pasta atual; `add` usa a pasta padrão dos ajustes, que de fábrica é a de downloads do sistema, com uma subpasta por categoria (um `.zip` vai para `Compactados`).
+
 A lista fica na pasta de dados do sistema, ou na pasta da variável `FETCHRUSH_DIR`.
 
 ## Extensão do navegador
@@ -84,7 +86,7 @@ Carregada à mão, sem loja. O passo a passo está em [extension/README.md](exte
 
 ## Limites conhecidos
 
-- **Testado só no macOS (Apple Silicon)** e em `127.0.0.1`. Nenhum download de site real foi feito.
+- **Testado só em `127.0.0.1`.** Nenhum download de site real foi feito. No Windows e no Linux, os testes automáticos passam no CI, mas a janela não foi aberta por uma pessoa.
 - **Sem cookies nem login.** Download que exige a sessão do navegador falha.
 - **Um `fetchrush download` por pasta de dados.** Com a janela, o `serve` ou outro `download` aberto, ele sai com o código 3. Para rodar dois, use `FETCHRUSH_DIR` diferentes e pastas de destino diferentes.
 - **Duas pastas de dados sobre a mesma pasta de destino** não se enxergam e podem misturar um arquivo.
