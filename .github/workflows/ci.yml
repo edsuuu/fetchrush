@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       images:
-        description: Em vez de testar, refazer as imagens e o vídeo da janela
+        description: Em vez de testar, refazer as imagens, o vídeo e a medida de quadro da janela
         type: boolean
         default: false
 
@@ -43,6 +43,7 @@ jobs:
         env:
           UPDATE_SNAPSHOTS: "1"
       - run: cargo xtask capture
+      - run: cargo test -p fetchrush-app --release --test frame --locked -- --ignored
       - run: brew install ffmpeg
       - run: cargo test -p fetchrush-app --features video --test walkthrough --locked
         env:
@@ -54,6 +55,7 @@ jobs:
           path: |
             docs/evidence/design/app-*.png
             docs/evidence/design/window-*.png
+            docs/evidence/frame.json
             site/media
 
   test:
