@@ -134,7 +134,12 @@ pre { margin: 1em 0 0; white-space: pre-wrap; line-height: 1.6; padding: 16px 20
 @media (max-width: 599px) {
     .bar { grid-template: 1fr 1fr / repeat(4, 1fr); }
 }
-@media (max-width: 359px) { .shelf { font-size: 1.125rem; } .item { column-gap: 8px; } }
+@media (max-width: 359px) {
+    .shelf { font-size: 1.125rem; }
+    .item { column-gap: 8px; }
+    /* Cabem as 20 letras de "cargo run --release ", com o espaço do fim. */
+    pre, .command { padding-inline: 16px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
