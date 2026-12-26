@@ -50,7 +50,7 @@ As ferramentas do projeto são tarefas do `cargo xtask`: `rules` tira cada regra
 
 ```sh
 KITTEST_RECORD=1 cargo test -p fetchrush-app --features video --test walkthrough
-ffmpeg -y -ss 22 -i site/media/fetchrush.mp4 -frames:v 1 site/media/fetchrush-poster.png
+ffmpeg -y -ss 14.5 -i site/media/fetchrush.mp4 -frames:v 1 site/media/fetchrush-poster.png
 ```
 
 Os testes usam só `127.0.0.1`, nas portas 4751 a 4759, e pastas temporárias. Nunca apontam para a sua lista de downloads.
