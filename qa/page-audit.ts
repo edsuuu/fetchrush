@@ -12,6 +12,36 @@ export class PageAudit {
         return outside;
     };
 
+    static poorLayout = (): string[] => {
+        const width = document.documentElement.clientWidth;
+        const shelf = document.querySelector('.shelf')!.getBoundingClientRect();
+        const text = document.querySelector('main > p:not([class])')!;
+        const problems: string[] = [];
+        const demand = (met: boolean, problem: string) => met || problems.push(problem);
+
+        const letter = Math.min(32, Math.max(20, 16 + width / 120));
+        const bodySize = parseFloat(getComputedStyle(text).fontSize);
+        demand(Math.abs(bodySize - letter) < 0.1, `texto com ${bodySize} px, e não ${letter}`);
+        const column = text.getBoundingClientRect().width / width;
+        demand(column > 0.55, `a coluna de texto ocupa só ${Math.round(column * 100)}% da tela`);
+        demand(shelf.left === 0 && shelf.width === width && Math.abs(shelf.bottom - innerHeight) < 1, 'a prateleira não está presa no rodapé, de ponta a ponta');
+        const firstLink = document.querySelector('a[data-case]')!.getBoundingClientRect();
+        demand(firstLink.bottom <= shelf.top, 'o primeiro link de download não aparece inteiro na dobra');
+
+        for (const element of document.querySelectorAll('main *, .shelf *')) {
+            const written = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim());
+            const size = parseFloat(getComputedStyle(element).fontSize);
+            const smallest = element.closest('.button') || (width < 360 && element.closest('.shelf')) ? 18 : 20;
+            if (written && element.checkVisibility()) demand(size >= smallest, `letra de ${size} px em ${element.textContent!.trim().slice(0, 30)}`);
+        }
+        for (const code of document.querySelectorAll('pre code, .command code')) {
+            const block = code.parentElement!;
+            const limit = block.getBoundingClientRect().right - parseFloat(getComputedStyle(block).paddingRight);
+            demand(code.getBoundingClientRect().right <= limit + 0.5, `comando passa do bloco: ${code.textContent!.slice(0, 30)}`);
+        }
+        return problems;
+    };
+
     static lowContrast = (): string[] => {
         const luminance = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3)
             .map((channel) => Number(channel) / 255)

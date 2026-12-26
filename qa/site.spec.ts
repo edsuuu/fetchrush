@@ -7,23 +7,19 @@ import { PageAudit } from './page-audit.ts';
 import { Program } from './program.ts';
 import { SiteServer } from './site-server.ts';
 
-const EVIDENCE = join(Program.ROOT, 'docs/evidence');
 const PHOTOS = join(import.meta.dirname, 'test-results/photos');
 const ONE_LINE = '.item > :not(.bar, .clock), .button, .time';
 const FINISHED = {
     eight: ['concluído com 8 conexões', '4,30 s'],
     one: ['concluído com 1 conexão', '32,51 s'],
-    drop: ['concluído, trecho retomado', '100%'],
-    change: ['concluído com o arquivo novo', '100%'],
+    drop: ['concluído após a queda', '100%'],
+    change: ['concluído, arquivo novo', '100%'],
     short: ['com erro: veio incompleto', '74%'],
 };
 const VIEWPORTS = [
     { width: 320, height: 568 }, { width: 375, height: 667 }, { width: 768, height: 1024 },
     { width: 1024, height: 768 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 },
 ];
-/** Só o `npm run record` regrava as imagens. Variável escrita no comando não funciona no Windows. */
-const RECORDS = process.env.npm_lifecycle_event === 'record';
-const RECORDED_WIDTHS = [375, 768, 1440];
 let site: LocalServer;
 
 class Visit {
@@ -52,6 +48,17 @@ class Visit {
 
     async photo(name: string): Promise<void> {
         if (process.env.CI) await this.page.screenshot({ path: join(PHOTOS, `${name}.png`) });
+    }
+
+    /** A janela cresce até a altura da página, para a prateleira sair no rodapé e não no meio do texto. */
+    async wholePage(name: string): Promise<void> {
+        if (!process.env.CI) return;
+        const viewport = this.page.viewportSize()!;
+        const height = await this.page.evaluate(() => document.documentElement.scrollHeight);
+        await this.page.setViewportSize({ width: viewport.width, height });
+        await this.page.waitForFunction(() => document.querySelector('video')!.readyState > 0);
+        await this.photo(name);
+        await this.page.setViewportSize(viewport);
     }
 
     async audit(moment: string): Promise<void> {
@@ -106,17 +113,13 @@ for (const viewport of VIEWPORTS) {
                     expect(await page.evaluate(() => document.fonts.check('italic 800 20px Kanit') && document.fonts.check('italic 700 20px Kanit')
                         && [...document.fonts].filter((font) => font.family.includes('Kanit') && font.status === 'loaded').length)).toBe(2);
                     await visit.audit('parada');
+                    expect(await page.evaluate(PageAudit.poorLayout)).toEqual([]);
                     if (photographed) {
                         await visit.photo(`${photo}-fold`);
-                        if (process.env.CI) await page.screenshot({ path: join(PHOTOS, `${photo}-full.png`), fullPage: true });
+                        await visit.wholePage(`${photo}-full`);
                         await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
                         await visit.photo(`${photo}-end`);
                         await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
-                    }
-                    if (RECORDS && photographed && RECORDED_WIDTHS.includes(viewport.width)) {
-                        const folder = join(EVIDENCE, 'design');
-                        if (colorScheme === 'dark') await page.screenshot({ path: join(folder, `site-fold-${viewport.width}.png`) });
-                        await page.screenshot({ path: join(folder, `site-${colorScheme}-${viewport.width}.png`), fullPage: true });
                     }
 
                     if (reducedMotion === 'no-preference') {
@@ -126,6 +129,12 @@ for (const viewport of VIEWPORTS) {
                         if (photographed) await visit.photo(`${photo}-downloading`);
                         await expect(visit.download).toHaveAttribute('data-status', 'completed');
                         await expect(visit.download.locator('.clock')).toHaveText('4,30 s');
+                        const [linkLines, textLines] = await visit.link('eight').evaluate((link) => {
+                            const range = document.createRange();
+                            range.selectNodeContents(link);
+                            return [link, range].map((part) => part.getClientRects().length);
+                        });
+                        expect(linkLines, 'o sinal de concluído caiu sozinho na linha de baixo').toBe(textLines);
                     } else {
                         for (const [name, [state, clock]] of Object.entries(FINISHED)) {
                             await visit.link(name).click();
@@ -156,9 +165,9 @@ for (const viewport of VIEWPORTS) {
     });
 }
 
-for (const width of [375, 1440]) {
+for (const width of [320, 375, 1440]) {
     test.describe(`prateleira em ${width} px`, () => {
-        test.use({ viewport: { width, height: 800 }, colorScheme: width === 375 ? 'dark' : 'light' });
+        test.use({ viewport: { width, height: 800 }, colorScheme: width === 1440 ? 'light' : 'dark' });
 
         test('derrubar a rede: um trecho cai, retoma e o download conclui', async ({ page, browserName }) => {
             const visit = await new Visit(page).open();
@@ -170,7 +179,7 @@ for (const width of [375, 1440]) {
             if (browserName === 'chromium') await visit.photo(`shelf-${width}-fallen`);
             await expect(visit.download.locator('.state')).toHaveText('trecho 5 retomando');
             if (browserName === 'chromium') await visit.photo(`shelf-${width}-resuming`);
-            await expect(visit.download.locator('.state')).toHaveText('concluído, trecho retomado');
+            await expect(visit.download.locator('.state')).toHaveText('concluído após a queda');
             await expect(visit.download.locator('.clock'), 'tempo que não foi medido').toHaveText('100%');
         });
 
@@ -184,9 +193,10 @@ for (const width of [375, 1440]) {
                     if (state.textContent!.startsWith('concluído')) resolve(seen);
                 }).observe(state, { childList: true });
             }));
-            expect(states.slice(-3)).toEqual(['baixando em 8 trechos', 'recomeçou: o arquivo mudou', 'concluído com o arquivo novo']);
+            expect(states.slice(-3)).toEqual(['baixando em 8 trechos', 'recomeçou: arquivo mudou', 'concluído, arquivo novo']);
             await visit.link('change').click();
             await expect(visit.download).toHaveAttribute('data-status', 'restarted');
+            await visit.audit('recomeçou');
             if (browserName === 'chromium') await visit.photo(`shelf-${width}-restarted`);
         });
 
@@ -204,13 +214,13 @@ for (const width of [375, 1440]) {
             await expect(visit.download.locator('.segment')).toHaveCount(1);
             await visit.link('eight').click();
             await expect(page.locator('.item')).toHaveCount(2);
-            await expect(page.locator('.item:visible')).toHaveCount(width === 375 ? 1 : 2);
+            await expect(page.locator('.item:visible')).toHaveCount(width === 1440 ? 2 : 1);
             const boxes = await visit.download.locator('.segment').evaluateAll((segments) => segments.map((segment) => {
                 const { top, width: size } = segment.getBoundingClientRect();
                 return { top: Math.round(top), size: Math.round(size) };
             }));
             const rows = [...new Set(boxes.map(({ top }) => top))].map((top) => boxes.filter((box) => box.top === top).length);
-            expect(rows).toEqual(width === 375 ? [4, 4] : [8]);
+            expect(rows).toEqual(width === 1440 ? [8] : [4, 4]);
             await visit.audit('dois downloads');
             await expect(visit.download).toHaveAttribute('data-status', 'completed');
             if (browserName === 'chromium') await visit.photo(`shelf-${width}-two`);
