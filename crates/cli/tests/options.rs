@@ -20,7 +20,9 @@ fn downloads_with_authority_limit_and_connections_and_refuses_without_the_author
     let root = tempfile::Builder::new().prefix("fetchrush-").tempdir().unwrap();
     let (server, authority) = Server::https_in_range();
     let content = generate(3, 4 * 1024 * 1024);
-    let route = server.publish("/data.bin", Mode { content: Arc::clone(&content), ..Mode::default() });
+    // Sem taxa, a primeira resposta cabe no buffer do sistema e acaba antes de a segunda conexão chegar.
+    let mode = Mode { content: Arc::clone(&content), rate: Some(2 * 1024 * 1024), ..Mode::default() };
+    let route = server.publish("/data.bin", mode);
     let ca = root.path().join("ca.pem");
     fs::write(&ca, authority).unwrap();
     let url = server.url("/data.bin");

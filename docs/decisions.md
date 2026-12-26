@@ -302,8 +302,9 @@ Tomadas no planejamento, sem aprovação humana. O que falta: provar o Ctrl-C no
 
 | Decisão | Motivo |
 |---|---|
-| O Ctrl-C do teste no Windows ficou com o PowerShell. `windows-sys` não entrou | Os quatro testes `criterion_24_ctrl_c_*` passaram no Windows na primeira execução do CI (51869245494) |
+| O Ctrl-C do teste no Windows ficou com o PowerShell. `windows-sys` não entrou | Os quatro testes `criterion_24_ctrl_c_*` passaram no Windows na primeira execução do CI (51869245494) e de novo na segunda (51873239098): das três tentativas combinadas, gastou uma. A etapa inteira gastou três execuções do `ci` e quatro do `page` |
 | O PowerShell abre com `-InputFormat None`, e a resposta dele tem prazo de 60 s | Com a entrada num cano, ele mesmo pode ler o pedido antes do roteiro. Sem prazo, um PowerShell mudo prenderia o teste até o fim do job |
 | Prazo de 60 min no job `test` e de 30 min no `page` | O padrão do GitHub é de 6 horas, e o minuto de Windows conta em dobro. O job de Windows levou 35 min |
 | `page.yml` também roda em PR que mexa na página | O job já rodava em PR dentro do `ci.yml`; sem isso, a mudança de quem contribui ficaria sem teste |
 | O teste rola até o vídeo da página antes de tocá-lo | O WebKit do Linux não anda o vídeo que está fora da tela: numa sonda no CI, o mesmo arquivo tocou à vista e ficou em 0 s com 3000 px acima dele. Quem visita clica no vídeo que está vendo; a página não mudou |
+| Os testes que contam conexões ao mesmo tempo por HTTPS dão uma taxa ao servidor | Sem taxa, ele entregava a primeira parte inteira ao buffer do sistema antes de a segunda conexão chegar, e a contagem dependia da sorte: `options.rs` contou 1 em vez de 2 no Linux na segunda execução. O critério 27 tinha a mesma falha |

@@ -314,7 +314,9 @@ mod https {
     async fn criterion_27_https_with_a_test_authority() {
         let scene = Scene::new();
         let content = generate(27, 4 * MIB);
-        let route = HTTPS.0.publish("/c27/file.bin", Mode { content: Arc::clone(&content), ..Mode::default() });
+        // Sem taxa, uma resposta cabe no buffer do sistema e acaba antes de a outra conexão chegar.
+        let mode = Mode { content: Arc::clone(&content), rate: Some(4 * MIB as u64), ..Mode::default() };
+        let route = HTTPS.0.publish("/c27/file.bin", mode);
         let request = Request { ca: authority(&scene), ..scene.request(&HTTPS.0.url("/c27/file.bin")) };
 
         let completed = download_request(&request).await.unwrap();
