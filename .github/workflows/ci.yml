@@ -2,7 +2,9 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, work/english]
+    # Página e documentação não mudam o que é testado aqui; a página tem o `page.yml`.
+    paths-ignore: [site/**, docs/**, "**.md", qa/site.spec.ts, qa/page-audit.ts]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -13,6 +15,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # A mesma versão do `rust-version` do Cargo.toml.
@@ -28,6 +34,7 @@ jobs:
         # O minuto de macOS custa dez vezes mais: ele só entra em execução manual.
         os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy
@@ -63,18 +70,3 @@ jobs:
             docs/evidence/design/*.diff.png
             docs/evidence/design/*.new.png
           if-no-files-found: ignore
-
-  page:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci
-        working-directory: qa
-      - run: npx playwright install --with-deps chromium firefox webkit
-        working-directory: qa
-      - name: Página em Chromium, Firefox e WebKit, de 320 a 1920 px
-        run: npx playwright test --project chromium --project firefox --project webkit
-        working-directory: qa

@@ -7,6 +7,7 @@ import { Program } from './program.ts';
 import { SiteServer } from './site-server.ts';
 
 const EVIDENCE = join(Program.ROOT, 'docs/evidence');
+const PHOTOS = join(import.meta.dirname, 'test-results/photos');
 const ONE_LINE = '.clock, .button, .topbar nav a, .footer a';
 const VIEWPORTS = [
     { width: 320, height: 568 }, { width: 375, height: 667 }, { width: 768, height: 1024 },
@@ -84,6 +85,13 @@ for (const viewport of VIEWPORTS) {
                     }
                     await time.fill('2.05');
                     await page.evaluate(PageAudit.loadMedia);
+                    const photographed = browserName === 'chromium' && reducedMotion === 'no-preference';
+                    if (photographed && process.env.CI) {
+                        await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+                        const photo = join(PHOTOS, `${colorScheme}-${viewport.width}`);
+                        await page.screenshot({ path: `${photo}-fold.png` });
+                        await page.screenshot({ path: `${photo}-full.png`, fullPage: true });
+                    }
                     expect(await page.evaluate(() => [...document.fonts].some((font) => font.status === 'loaded'))).toBe(true);
                     for (const link of await page.locator('.topbar nav a').all()) await expect(link).toBeVisible();
                     expect(await page.evaluate(PageAudit.overflow)).toEqual([]);
@@ -91,8 +99,7 @@ for (const viewport of VIEWPORTS) {
                     expect(await page.evaluate(PageAudit.smallTargets)).toEqual([]);
                     expect(await page.evaluate(PageAudit.brokenText, ONE_LINE)).toEqual([]);
 
-                    const recorded = RECORDS && browserName === 'chromium' && reducedMotion === 'no-preference';
-                    if (recorded && RECORDED_WIDTHS.includes(viewport.width)) {
+                    if (RECORDS && photographed && RECORDED_WIDTHS.includes(viewport.width)) {
                         await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
                         const folder = join(EVIDENCE, 'design');
                         if (colorScheme === 'dark') await page.screenshot({ path: join(folder, `site-fold-${viewport.width}.png`) });
