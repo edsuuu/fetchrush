@@ -371,7 +371,7 @@ O que mudou entre o plano e a execução:
 |---|---|
 | Até três execuções do `ci` para o Ctrl-C no Windows, com `windows-sys` de reserva | Passou na primeira. `windows-sys` não entrou |
 | Página fechada com o `page` verde na ponta | Não fechou. O GitHub deixou de iniciar os jobs da conta por pagamento ou limite de gastos, e o último commit da página (`1a78b06`) nunca rodou num navegador. O último verde é `fb2fd12` |
-| Imagens novas da página em `docs/evidence/design/` | Ficaram as antigas. As fotos que existem mostram o nome antigo do projeto na imagem da janela, ou são de uma versão que já mudou |
+| Imagens novas da página em `docs/evidence/design/` | As antigas foram apagadas, e as novas esperam o `page` verde. As fotos que existem mostram o nome antigo do projeto na imagem da janela, ou são de uma versão que já mudou |
 | Dois commits com `Co-Authored-By` deixados no histórico | Já não estavam lá: o histórico foi reescrito em 24/12/2026, antes do primeiro envio. Nada a fazer |
 | Links da página conforme a ficha | Entrou um quinto, o do servidor que entrega menos (etapa 3) |
 
@@ -379,6 +379,9 @@ O que mudou entre o plano e a execução:
 |---|---|
 | O critério 32 está como "não testado" na versão atual, e não como "passou" | O conserto de 320 px foi feito por conta de largura. Só o navegador prova |
 | Nenhum navegador foi aberto no Mac para contornar o bloqueio | Está proibido neste computador. A prova espera o GitHub voltar |
+| As nove fotos da página antiga saíram do repositório antes de haver novas | Mostravam o nome antigo e o desenho recusado. Prova errada é pior que prova que falta |
+| O botão da prateleira tem 11,5rem abaixo de 1000 px, e um teste exige 8 px livres de cada lado do texto | Com 10,5rem o texto encostava na borda. Pela conta, com a letra larga do Ubuntu do CI sobram cerca de 9 px, e em 320 px cada trecho fica com cerca de 20 px. Falta ver no navegador |
+| Na foto da página inteira o vídeo sai sem os controles | O Chromium desenha neles o círculo de carregando, que não faz parte da página. Na página eles continuam |
 | O critério 30 passa com o macOS provado só localmente | O minuto de macOS custa dez vezes mais; o `workflow_dispatch` com a opção só funciona depois que o arquivo estiver na `main` |
 | A pasta padrão de `add` e de `download` continua diferente, e o README diz | É regra do produto: `download` age como `curl`, na pasta em que a pessoa está; `add` entrega à fila, que não tem pasta atual |
 | O `CONTRIBUTING.md` deixou de pedir os três navegadores antes do PR | O `page` já roda no PR e guarda as fotos. O comando local continua lá, como opção |

@@ -35,7 +35,7 @@ gh run list --workflow page --limit 5
 gh run download ID -n page-photos -D qa/test-results/photos
 ```
 
-`{light,dark}-{largura}-fold.png` é a primeira dobra, `-full` a página inteira e `shelf-*` os estados da prateleira. Quem muda `site/` troca com elas as `docs/evidence/design/site-*.png`.
+`{light,dark}-{largura}-fold.png` é a primeira dobra, `-full` a página inteira e `shelf-*` os estados da prateleira. Quem muda `site/` copia nove delas para `docs/evidence/design/`, nas larguras 375, 768 e 1440: `{light,dark}-{largura}-full.png` vira `site-{light,dark}-{largura}.png`, e `dark-{largura}-fold.png` vira `site-fold-{largura}.png`.
 
 Para rodar os mesmos testes no seu computador, o que abre os três navegadores sem janela:
 
