@@ -1,0 +1,147 @@
+/* Página do Fetchrush: um texto com links e uma prateleira de downloads presa no rodapé.
+   Demonstração de cada componente e estado: docs/design-system.html. */
+
+@font-face { font-family: "Kanit"; font-style: italic; font-weight: 700; font-display: swap;
+    src: url("fonts/kanit-latin-ext-700-italic.woff2") format("woff2"); unicode-range: U+100-130, U+132-151, U+154-17E; }
+@font-face { font-family: "Kanit"; font-style: italic; font-weight: 700; font-display: swap;
+    src: url("fonts/kanit-latin-700-italic.woff2") format("woff2"); unicode-range: U+20-FF, U+131, U+152-153, U+2013-2026; }
+@font-face { font-family: "Kanit"; font-style: italic; font-weight: 800; font-display: swap;
+    src: url("fonts/kanit-latin-ext-800-italic.woff2") format("woff2"); unicode-range: U+100-130, U+132-151, U+154-17E; }
+@font-face { font-family: "Kanit"; font-style: italic; font-weight: 800; font-display: swap;
+    src: url("fonts/kanit-latin-800-italic.woff2") format("woff2"); unicode-range: U+20-FF, U+131, U+152-153, U+2013-2026; }
+
+:root {
+    color-scheme: light dark;
+    --background: light-dark(#ff6a00, #0e0e0e);
+    --text: light-dark(#0e0e0e, #f4f1ec);
+    --soft-text: light-dark(#2b1500, #a8a39b);
+    --highlight: light-dark(#0e0e0e, #ff6a00);
+    --on-highlight: light-dark(#ffffff, #0e0e0e);
+    --line: light-dark(#0e0e0e, #2c2c2c);
+
+    --title-font: "Kanit", system-ui, sans-serif;
+    --body-font: system-ui, sans-serif;
+    --code-font: ui-monospace, "Cascadia Mono", Menlo, monospace;
+
+    /* 20 px no celular, 28 px em 1440 e 32 px em 1920. */
+    --body-size: clamp(1.25rem, 1rem + .8333vw, 2rem);
+    --margin: clamp(20px, 5vw, 96px);
+    --shelf-height: 72px;
+    /* O que falta, em cima e embaixo da letra, para o link do texto ter 44 px de toque. */
+    --reach: calc((44px - 1.1em) / 2);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; scroll-padding-block: 16px calc(var(--shelf-height) + 24px); }
+body { margin: 0; background: var(--background); color: var(--text); font: var(--body-size)/1.5 var(--body-font); }
+main { padding: clamp(20px, 3vw, 44px) var(--margin) calc(var(--shelf-height) + 72px); }
+main > :is(p, h1, h2, ul), section > :is(p, h2) { max-width: 62ch; }
+
+h1, h2 { font: italic 800 max(1.1em, 1.5rem)/1.25 var(--title-font); margin: 0; text-wrap: balance; }
+h2 { margin-top: 3em; }
+p { margin: .8em 0 0; text-wrap: pretty; }
+.brand { display: flex; align-items: center; gap: 12px; font: italic 800 max(1.1em, 1.5rem)/1 var(--title-font); margin: 0 0 1em; }
+.brand img { width: 1.4em; height: 1.4em; }
+/* No escuro o quadrado do símbolo some no fundo: a seta é que se alinha ao texto. */
+@media (prefers-color-scheme: dark) { .brand img { margin-left: -.15em; } }
+.time { font: italic 700 1.4em/.9 var(--title-font); white-space: nowrap; }
+.soft { color: var(--soft-text); }
+code, pre { font-family: var(--code-font); font-size: max(1.25rem, .9em); }
+pre code { font-size: inherit; }
+
+a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: .18em; }
+a:hover { text-decoration-thickness: 4px; }
+:focus-visible { outline: 3px solid var(--highlight); outline-offset: 3px; }
+p a { padding-block: var(--reach); }
+p a:focus-visible { outline-offset: calc(4px - var(--reach)); }
+.skip-link { position: absolute; left: var(--margin); top: -100px; z-index: 2; padding: 10px 16px; font-size: 1.25rem;
+    background: var(--highlight); color: var(--on-highlight); }
+.skip-link:focus { top: 8px; }
+
+/* Link de download: o produto. A linha tem altura para dois deles não se tocarem, e a letra acompanha no celular. */
+.lead { font-size: max(1em, 1.5rem); line-height: max(1.55em, 44px + .1em); }
+a[data-case] { font-weight: 700; text-decoration-thickness: 4px; }
+a[data-case]:hover, a[data-case]:is([data-status="connecting"], [data-status="downloading"], [data-status="fallen"],
+    [data-status="resuming"], [data-status="restarted"]) { background: var(--highlight) content-box; color: var(--on-highlight);
+    text-decoration-color: transparent; }
+a[data-case]:active { text-decoration-color: currentcolor; }
+/* O espaço que não quebra segura o sinal na linha da última palavra. */
+a[data-case][data-status="completed"]::after { content: "\A0✓" / ""; }
+.item[data-status="completed"] .state::before { content: "✓\A0" / ""; }
+
+/* Imagens e vídeo saem da coluna e tomam a largura toda. */
+figure { margin: 1.6em 0 0; }
+figure a, figure picture { display: block; }
+img, video { display: block; width: 100%; height: auto; }
+figcaption { color: var(--soft-text); font-size: max(1.25rem, .8em); margin-top: .6em; max-width: 78ch; }
+.screens { display: grid; gap: 0 var(--margin); }
+@media (min-width: 900px) { .screens { grid-template-columns: 1fr 1fr; } }
+
+/* Comandos */
+pre { margin: 1em 0 0; white-space: pre-wrap; line-height: 1.6; padding: 16px 20px;
+    background: var(--highlight); color: var(--on-highlight); }
+.command { display: block; margin-top: 2px; padding: 16px 20px; background: var(--highlight); color: var(--on-highlight); }
+
+/* Prateleira */
+.shelf { position: fixed; inset: auto 0 0; z-index: 1; height: var(--shelf-height); display: flex; align-items: center;
+    gap: 32px; padding-inline: var(--margin); background: var(--background); border-top: 3px solid var(--line);
+    font-size: 1.25rem; line-height: 28px; }
+.items { flex: 1; min-width: 0; display: flex; gap: 32px; }
+.item { flex: 1; min-width: 0; display: grid; grid-template: "name state clock" 26px "bar bar clock" 24px / auto minmax(0, 1fr) auto;
+    gap: 4px 16px; align-items: center; }
+.items > .item:not(:last-child) { display: none; }
+.name { grid-area: name; font-weight: 700; }
+.state { grid-area: state; color: var(--soft-text); }
+.item[data-status="error"] .state, .item[data-status="fallen"] .state, .item[data-status="restarted"] .state {
+    color: var(--text); font-weight: 700; }
+.clock { grid-area: clock; min-width: 4.1em; text-align: right; white-space: nowrap; font: italic 700 1.75rem/1 var(--title-font); }
+.clock i { display: inline-block; width: .68em; text-align: center; }
+
+/* O arquivo cortado em trechos: --filled vai de 0 a 1. O contorno mostra o que falta; cheio, o trecho é um bloco. */
+.bar { grid-area: bar; height: 100%; display: grid; grid-template: 1fr / repeat(8, 1fr); gap: 2px; animation: cut 200ms linear; }
+.segment { --gap-pattern: linear-gradient(transparent 0 0);
+    background: linear-gradient(var(--highlight) 0 0) 0 0 / calc(var(--filled, 0) * 100%) 100% no-repeat, var(--gap-pattern);
+    box-shadow: inset 0 0 0 2px var(--highlight); }
+.segment:only-child { grid-area: 1 / 1 / -1 / -1; }
+.segment[data-status="fallen"], .item[data-status="error"] .segment {
+    --gap-pattern: repeating-linear-gradient(135deg, var(--highlight) 0 3px, transparent 3px 8px); }
+.segment[data-status="resuming"] { --gap-pattern: repeating-linear-gradient(90deg, var(--highlight) 0 2px, transparent 2px 8px); }
+@keyframes cut { from { gap: 0; } }
+
+.button { min-height: 44px; padding: 0 16px; border: 2px solid var(--highlight); border-radius: 0; background: var(--highlight);
+    color: var(--on-highlight); font: 700 1.125rem/1 var(--body-font); white-space: nowrap; cursor: pointer; }
+.button:hover { background: var(--background); color: var(--text); }
+.button:active { border-style: dashed; }
+.button[aria-disabled="true"] { background: var(--background); border-color: var(--soft-text); color: var(--soft-text); cursor: default; }
+
+/* Cabem dois downloads lado a lado: dá para comparar oito conexões com uma. O nome é o mesmo nos dois e sai. */
+@media (min-width: 1400px) {
+    .items > .item:not(:last-child) { display: grid; }
+    .items > .item:not(:only-child) .name { display: none; }
+    .items > .item:not(:only-child) .state { grid-column-start: name; }
+}
+@media (max-width: 999px) {
+    :root { --shelf-height: 128px; }
+    .shelf { align-items: end; padding-bottom: 8px; }
+    .item { grid-template: "name clock" 28px "state state" 28px "bar bar" 44px / minmax(0, 1fr) auto; gap: 3px 12px; }
+    .clock { min-width: 0; }
+    .shelf:has(.button:not([hidden])) .bar { margin-right: calc(11.5rem + 12px); }
+    .shelf .button { position: absolute; right: var(--margin); bottom: 8px; width: 11.5rem; padding: 0; }
+}
+@media (max-width: 599px) {
+    .bar { grid-template: 1fr 1fr / repeat(4, 1fr); }
+}
+@media (max-width: 359px) {
+    .shelf { font-size: 1.125rem; }
+    .item { column-gap: 8px; }
+    /* Cabem as 20 letras de "cargo run --release ", com o espaço do fim. */
+    pre, .command { padding-inline: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .bar { animation: none; }
+}

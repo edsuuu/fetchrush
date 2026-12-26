@@ -3,93 +3,104 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Puxa: design system</title>
-<link rel="stylesheet" href="../site/estilo.css">
+<title>Fetchrush: design system</title>
+<link rel="stylesheet" href="../site/style.css">
 <style>
-    .cores { display: flex; flex-wrap: wrap; gap: var(--e2); margin-top: var(--e4); }
-    .cores span { font: 400 .8125rem var(--mono); border-top: 48px solid var(--c); width: 9.5rem; padding-top: var(--e1); }
-    .linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e3); margin-top: var(--e4); }
-    .estados { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--e4) var(--e3); margin-top: 48px; }
-    .repetir .trecho::before { animation: encher 4.31s linear both; }
-    @keyframes encher { from { width: 0; } }
+    .colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 24px; margin-top: 1em; }
+    .colors span { border-top: 64px solid var(--swatch); padding-top: 8px; font-size: 1.25rem; }
+    .colors span::before { content: ""; display: block; margin: -72px 0 8px; height: 64px; box-shadow: inset 0 0 0 2px var(--soft-text); }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 1em; }
+    .states { display: grid; gap: 28px; margin-top: 1.2em; }
+    .states .item { font-size: 1.25rem; line-height: 28px; }
+    .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 24px; margin-top: 1em; }
+    .parts .segment { display: block; height: 44px; margin-bottom: 8px; }
+    .hovered { background: var(--background); color: var(--text); }
+    .focused { outline: 3px solid var(--highlight); outline-offset: 3px; }
+    .pressed { background: var(--background); color: var(--text); border-style: dashed; }
 </style>
 </head>
 <body>
-<main class="faixa">
-    <section class="secao">
-        <h1>Design system do Puxa</h1>
-        <p>Os tokens e os componentes da página, em <code>site/estilo.css</code>. As cores são as do aplicativo (<code>crates/app/src/tema.rs</code>), que tem o teste de contraste.</p>
-        <div class="linha">
-            <button class="botao" type="button" onclick="document.documentElement.dataset.theme = 'light'">Tema claro</button>
-            <button class="botao" type="button" onclick="document.documentElement.dataset.theme = 'dark'">Tema escuro</button>
-        </div>
-    </section>
+<main>
+    <h1>Design system do Fetchrush</h1>
+    <p>Os tokens e os componentes da página, em <code>site/style.css</code>. Os estados abaixo estão parados; em movimento, estão na própria página.</p>
+    <div class="row">
+        <button class="button" type="button" onclick="document.documentElement.dataset.theme = 'light'">Tema claro</button>
+        <button class="button" type="button" onclick="document.documentElement.dataset.theme = 'dark'">Tema escuro</button>
+    </div>
 
-    <section class="secao">
-        <h2>Cores</h2>
-        <div class="cores">
-            <span style="--c:var(--fundo)">--fundo</span><span style="--c:var(--superficie)">--superficie</span>
-            <span style="--c:var(--superficie-2)">--superficie-2</span><span style="--c:var(--borda)">--borda</span>
-            <span style="--c:var(--borda-controle)">--borda-controle</span><span style="--c:var(--texto)">--texto</span>
-            <span style="--c:var(--texto-2)">--texto-2</span><span style="--c:var(--laranja)">--laranja</span>
-            <span style="--c:var(--laranja-texto)">--laranja-texto</span><span style="--c:var(--trilho)">--trilho</span>
-            <span style="--c:var(--trecho-parado)">--trecho-parado</span><span style="--c:var(--pronto)">--pronto</span>
-            <span style="--c:var(--ponta)">--ponta</span><span style="--c:var(--erro)">--erro</span>
-        </div>
-    </section>
+    <h2>Cores</h2>
+    <div class="colors">
+        <span style="--swatch:var(--background)">--background, fundo</span>
+        <span style="--swatch:var(--text)">--text, texto</span>
+        <span style="--swatch:var(--soft-text)">--soft-text, texto suave</span>
+        <span style="--swatch:var(--highlight)">--highlight, destaque</span>
+        <span style="--swatch:var(--on-highlight)">--on-highlight, sobre o destaque</span>
+        <span style="--swatch:var(--line)">--line, linha</span>
+    </div>
 
-    <section class="secao">
-        <h2>Letra</h2>
-        <h1>Título 800</h1>
-        <h3>Subtítulo</h3>
-        <p>Texto corrido na fonte do sistema. <a href="#">Um link</a> e <code>um comando</code>.</p>
-        <p class="mono">4,31 s · 32,48 s · 1,4 MiB/s</p>
-        <p>Espaços: 4, 8, 16, 24, 40, 72 e 120 px. Raio: 4 px. Transição: 120 ms, <code>cubic-bezier(.2, .7, .2, 1)</code>.</p>
-    </section>
+    <h2>Letra</h2>
+    <p>Título em Kanit 800 itálico, 1,1 vez o texto. Tempo em Kanit 700 itálico, 1,4 vez: <strong class="time">4,30 s</strong> e <strong class="time">32,51 s</strong>.</p>
+    <p>Texto na fonte do sistema, de 20 px no celular a 32 px em 1920, com 62 caracteres por linha. <a href="#link">Um link comum</a> e <code>um comando</code>.</p>
+    <p class="soft">Texto suave, para legenda e observação.</p>
 
-    <section class="secao">
-        <h2>Controles</h2>
-        <div class="linha">
-            <button class="botao" type="button">Normal</button>
-            <button class="botao botao-cheio" type="button">Principal</button>
-            <button class="botao" type="button" disabled>Desativado</button>
-            <input type="range" aria-label="Exemplo">
-        </div>
-        <p>Passe o mouse para o realce e use Tab para o foco.</p>
-        <pre><code>&lt;button class="botao" type="button"&gt;Tocar&lt;/button&gt;</code></pre>
-    </section>
+    <h2 id="link">Link de download</h2>
+    <p class="lead">Normal: <a href="#link" data-case="eight">um arquivo de 32 MiB</a></p>
+    <p class="lead">Baixando: <a href="#link" data-case="eight" data-status="downloading">um arquivo de 32 MiB</a></p>
+    <p class="lead">Concluído: <a href="#link" data-case="eight" data-status="completed">um arquivo de 32 MiB</a></p>
 
-    <section class="secao">
-        <h2>Mapa de trechos</h2>
-        <pre><code>&lt;div class="mapa mapa-numerado" data-estado="baixando" role="img" aria-label="50% baixado"&gt;
-  &lt;span class="trecho" style="--f:.5"&gt;&lt;i&gt;&lt;/i&gt;&lt;/span&gt;
-&lt;/div&gt;</code></pre>
-        <div class="estados">
-            <span>Vazio</span>
-            <div class="mapa"><span class="trecho vazio"></span></div>
-            <span>Carregando</span>
-            <div class="mapa" data-estado="baixando"><span class="trecho vazio"></span><span class="trecho vazio"></span><span class="trecho vazio"></span></div>
-            <span>Baixando</span>
-            <div class="mapa mapa-numerado" data-estado="baixando" style="margin-top:0"><span class="trecho" style="--f:.5"><i></i></span><span class="trecho" style="--f:.3"><i></i></span><span class="trecho pronto" style="--f:1"><i></i></span></div>
-            <span>Pausado</span>
-            <div class="mapa" data-estado="pausado"><span class="trecho" style="--f:.5"></span><span class="trecho" style="--f:.3"></span><span class="trecho" style="--f:.8"></span></div>
-            <span>Erro</span>
-            <div class="mapa" data-estado="erro"><span class="trecho" style="--f:.6"></span></div>
-            <span>Concluído</span>
-            <div class="mapa" data-estado="concluido"><span class="trecho pronto" style="--f:1"></span></div>
+    <h2>Item da prateleira</h2>
+    <p>Na página, a prateleira fica presa no rodapé e mostra um item, ou dois a partir de 1400 px.</p>
+    <div class="states">
+        <div class="item" data-status="connecting">
+            <span class="name">teste-32mib.bin</span><span class="state">conectando</span><span class="clock">0,00 s</span>
+            <span class="bar"><i class="segment" style="--filled:0"></i><i class="segment" style="--filled:0"></i><i class="segment" style="--filled:0"></i><i class="segment" style="--filled:0"></i><i class="segment" style="--filled:0"></i><i class="segment" style="--filled:0"></i><i class="segment" style="--filled:0"></i><i class="segment" style="--filled:0"></i></span>
         </div>
-    </section>
+        <div class="item" data-status="downloading">
+            <span class="name">teste-32mib.bin</span><span class="state">baixando em 8 trechos</span><span class="clock">2,02 s</span>
+            <span class="bar"><i class="segment" style="--filled:0.5"></i><i class="segment" style="--filled:0.5"></i><i class="segment" style="--filled:0.5"></i><i class="segment" style="--filled:0.5"></i><i class="segment" style="--filled:0.5"></i><i class="segment" style="--filled:0.5"></i><i class="segment" style="--filled:0.5"></i><i class="segment" style="--filled:0.5"></i></span>
+        </div>
+        <div class="item" data-status="fallen">
+            <span class="name">teste-32mib.bin</span><span class="state">trecho 5 caiu</span><span class="clock">40%</span>
+            <span class="bar"><i class="segment" style="--filled:0.41"></i><i class="segment" style="--filled:0.41"></i><i class="segment" style="--filled:0.41"></i><i class="segment" style="--filled:0.41"></i><i class="segment" style="--filled:0.37" data-status="fallen"></i><i class="segment" style="--filled:0.41"></i><i class="segment" style="--filled:0.41"></i><i class="segment" style="--filled:0.41"></i></span>
+        </div>
+        <div class="item" data-status="resuming">
+            <span class="name">teste-32mib.bin</span><span class="state">trecho 5 retomando</span><span class="clock">69%</span>
+            <span class="bar"><i class="segment" style="--filled:0.74"></i><i class="segment" style="--filled:0.74"></i><i class="segment" style="--filled:0.74"></i><i class="segment" style="--filled:0.74"></i><i class="segment" style="--filled:0.37" data-status="resuming"></i><i class="segment" style="--filled:0.74"></i><i class="segment" style="--filled:0.74"></i><i class="segment" style="--filled:0.74"></i></span>
+        </div>
+        <div class="item" data-status="restarted">
+            <span class="name">teste-32mib.bin</span><span class="state">recomeçou: arquivo mudou</span><span class="clock">12%</span>
+            <span class="bar"><i class="segment" style="--filled:0.12"></i><i class="segment" style="--filled:0.12"></i><i class="segment" style="--filled:0.12"></i><i class="segment" style="--filled:0.12"></i><i class="segment" style="--filled:0.12"></i><i class="segment" style="--filled:0.12"></i><i class="segment" style="--filled:0.12"></i><i class="segment" style="--filled:0.12"></i></span>
+        </div>
+        <div class="item" data-status="completed">
+            <span class="name">teste-32mib.bin</span><span class="state">concluído com 8 conexões</span><span class="clock">4,30 s</span>
+            <span class="bar"><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i></span>
+        </div>
+        <div class="item" data-status="error">
+            <span class="name">teste-32mib.bin</span><span class="state">com erro: veio incompleto</span><span class="clock">74%</span>
+            <span class="bar"><i class="segment" style="--filled:0.746"></i><i class="segment" style="--filled:0.746"></i><i class="segment" style="--filled:0.746"></i><i class="segment" style="--filled:0.746"></i><i class="segment" style="--filled:0.746"></i><i class="segment" style="--filled:0.746"></i><i class="segment" style="--filled:0.746"></i><i class="segment" style="--filled:0.746"></i></span>
+        </div>
+    </div>
 
-    <section class="secao">
-        <h2>Movimento</h2>
-        <p>Só um: os trechos enchem ao mesmo tempo, no tempo medido. Com movimento reduzido, a barra já aparece cheia.</p>
-        <div class="mapa repetir" data-estado="baixando" style="--altura:48px; margin-top:var(--e4)" id="demo">
-            <span class="trecho pronto" style="--f:1"></span><span class="trecho pronto" style="--f:1"></span><span class="trecho pronto" style="--f:1"></span><span class="trecho pronto" style="--f:1"></span>
-        </div>
-        <div class="linha">
-            <button class="botao" type="button" onclick="const d = document.getElementById('demo'); d.classList.remove('repetir'); d.offsetWidth; d.classList.add('repetir')">Repetir</button>
-        </div>
-    </section>
+    <h2>Trecho</h2>
+    <div class="parts">
+        <div><i class="segment"></i>vazio</div>
+        <div><i class="segment" style="--filled:.4"></i>enchendo</div>
+        <div><i class="segment" style="--filled:.4" data-status="fallen"></i>caído</div>
+        <div><i class="segment" style="--filled:.4" data-status="resuming"></i>retomando</div>
+        <div><i class="segment" style="--filled:1"></i>cheio</div>
+    </div>
+
+    <h2>Botão de derrubar a rede</h2>
+    <div class="row">
+        <div><button class="button" type="button">Derrubar a rede</button><br>normal</div>
+        <div><button class="button hovered" type="button">Derrubar a rede</button><br>sob o mouse</div>
+        <div><button class="button focused" type="button">Derrubar a rede</button><br>com foco</div>
+        <div><button class="button pressed" type="button">Derrubar a rede</button><br>pressionado</div>
+        <div><button class="button" type="button" aria-disabled="true">Derrubar a rede</button><br>com a rede já caída</div>
+    </div>
+
+    <h2>Movimento</h2>
+    <p>Só dois: o corte em oito, em 200 ms, e os trechos, que enchem no tempo gravado. Com movimento reduzido, o clique mostra direto o estado final.</p>
 </main>
 </body>
 </html>

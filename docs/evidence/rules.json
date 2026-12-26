@@ -1,0 +1,107 @@
+[
+  {
+    "failing_tests": [
+      "writer::tests::journal_guarantees_only_what_was_written_and_not_what_the_network_delivered"
+    ],
+    "removed": "o diário passa a anotar o que a rede entregou, e não o que foi escrito",
+    "rule": "I1"
+  },
+  {
+    "failing_tests": [
+      "rule_i2_segments_only_with_a_strong_validator_and_every_request_carries_if_range"
+    ],
+    "removed": "os pedidos de trecho deixam de levar If-Range",
+    "rule": "I2"
+  },
+  {
+    "failing_tests": [
+      "rule_i2_segments_only_with_a_strong_validator_and_every_request_carries_if_range"
+    ],
+    "removed": "ETag fraco passa a valer para trechos",
+    "rule": "I2"
+  },
+  {
+    "failing_tests": [
+      "criterion_06b_content_range_with_wrong_start_writes_nothing"
+    ],
+    "removed": "o início do 206 deixa de ser conferido",
+    "rule": "I3"
+  },
+  {
+    "failing_tests": [
+      "criterion_06c_segment_excess_is_discarded"
+    ],
+    "removed": "o que passa do fim do trecho deixa de ser descartado",
+    "rule": "I3"
+  },
+  {
+    "failing_tests": [
+      "writer::tests::final_name_taken_at_the_last_moment_is_not_overwritten"
+    ],
+    "removed": "o nome final é dado por rename, que sobrescreve",
+    "rule": "I4"
+  },
+  {
+    "failing_tests": [
+      "rule_i4_same_name_at_the_same_time_with_an_intruder"
+    ],
+    "removed": "o nome é dado por rename e sem olhar o que já está na pasta",
+    "rule": "I4"
+  },
+  {
+    "failing_tests": [
+      "criterion_05_file_that_changes_with_if_range_ignored"
+    ],
+    "removed": "o validador do 206 deixa de ser comparado",
+    "rule": "I5"
+  },
+  {
+    "failing_tests": [
+      "rule_i5_file_that_changes_while_paused_is_never_patched"
+    ],
+    "removed": "nem o 206 nem a retomada comparam o validador",
+    "rule": "I5"
+  },
+  {
+    "failing_tests": [
+      "rule_i6_one_instance_per_data_folder"
+    ],
+    "removed": "a trava ocupada deixa de barrar a segunda instância",
+    "rule": "I6"
+  },
+  {
+    "failing_tests": [
+      "domain::segments::tests::rule_i7_in_10_thousand_random_sequences"
+    ],
+    "removed": "o corte de um trecho deixa um byte em dois trechos",
+    "rule": "I7"
+  },
+  {
+    "failing_tests": [
+      "rule_i8_every_request_goes_to_the_same_final_url"
+    ],
+    "removed": "cada trecho pede o endereço original e segue o redirecionamento",
+    "rule": "I8"
+  },
+  {
+    "failing_tests": [
+      "rule_i9_dead_end_server_ends_in_error"
+    ],
+    "removed": "a espera por um bloco perde o prazo de silêncio",
+    "rule": "I9"
+  },
+  {
+    "failing_tests": [
+      "rule_i9_dead_end_server_ends_in_error"
+    ],
+    "removed": "falhas seguidas sem progresso deixam de ter teto",
+    "rule": "I9"
+  },
+  {
+    "failing_tests": [
+      "rule_i9_single_stream_that_always_advances_a_little_has_a_cap"
+    ],
+    "removed": "o fluxo único perde o teto de reinícios",
+    "rule": "I9"
+  }
+]

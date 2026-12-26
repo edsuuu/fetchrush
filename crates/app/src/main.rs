@@ -7,105 +7,109 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{ColorImage, Context, Ui, ViewportBuilder, ViewportCommand};
-use puxa_app::janela::Janela;
-use puxa_motor::Tempos;
+use fetchrush_app::window::Window;
+use fetchrush_engine::Timings;
 
 /// Antes da foto: a lista abre, os downloads engatam e a velocidade tem o que medir.
-const ESPERA_DA_FOTO: Duration = Duration::from_secs(4);
+const CAPTURE_DELAY: Duration = Duration::from_secs(4);
 
-struct Aplicativo {
-    janela: Janela,
-    foto: Option<Foto>,
+struct Application {
+    window: Window,
+    capture: Option<Capture>,
 }
 
 /// `--print`: a janela fotografa a si mesma e fecha.
-struct Foto {
-    arquivo: PathBuf,
-    quando: Instant,
-    pedida: bool,
-    resultado: Arc<Mutex<Result<(), String>>>,
+struct Capture {
+    file: PathBuf,
+    when: Instant,
+    requested: bool,
+    result: Arc<Mutex<Result<(), String>>>,
 }
 
-impl Foto {
-    fn quadro(&mut self, contexto: &Context) {
-        if self.pedida {
+impl Capture {
+    fn frame(&mut self, context: &Context) {
+        if self.requested {
             return;
         }
-        let falta = self.quando.saturating_duration_since(Instant::now());
-        if !falta.is_zero() {
-            contexto.request_repaint_after(falta);
+        let wait = self.when.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            context.request_repaint_after(wait);
             return;
         }
-        self.pedida = true;
-        let (arquivo, resultado, janela) = (self.arquivo.clone(), Arc::clone(&self.resultado), contexto.clone());
-        contexto.request_screenshot(move |imagem| {
-            *resultado.lock().unwrap_or_else(PoisonError::into_inner) = gravar(&imagem, &arquivo);
-            janela.send_viewport_cmd(ViewportCommand::Close);
+        self.requested = true;
+        let (file, result, window) = (self.file.clone(), Arc::clone(&self.result), context.clone());
+        context.request_screenshot(move |image| {
+            *result.lock().unwrap_or_else(PoisonError::into_inner) = save(&image, &file);
+            window.send_viewport_cmd(ViewportCommand::Close);
         });
     }
 }
 
-fn gravar(imagem: &ColorImage, arquivo: &Path) -> Result<(), String> {
-    let [largura, altura] = imagem.resolution();
-    let pontos = imagem.pixels().iter().flat_map(|ponto| ponto.to_array()).collect();
-    let imagem = image::RgbaImage::from_raw(largura as u32, altura as u32, pontos);
-    let imagem = imagem.ok_or("a imagem da janela veio incompleta")?;
-    imagem.save(arquivo).map_err(|erro| format!("{}: {erro}", arquivo.display()))
+fn save(image: &ColorImage, file: &Path) -> Result<(), String> {
+    let [width, height] = image.resolution();
+    let pixels = image.pixels().iter().flat_map(|pixel| pixel.to_array()).collect();
+    let image = image::RgbaImage::from_raw(width as u32, height as u32, pixels);
+    let image = image.ok_or("a imagem da janela veio incompleta")?;
+    image.save(file).map_err(|error| format!("{}: {error}", file.display()))
 }
 
-impl eframe::App for Aplicativo {
+impl eframe::App for Application {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
-        self.janela.desenhar(ui);
-        if let Some(foto) = &mut self.foto {
-            foto.quadro(ui.ctx());
+        self.window.draw(ui);
+        if let Some(capture) = &mut self.capture {
+            capture.frame(ui.ctx());
         }
     }
 
     fn on_exit(&mut self) {
-        self.janela.fechar();
+        self.window.close();
     }
 }
 
 fn main() -> ExitCode {
-    let Err(motivo) = rodar() else { return ExitCode::SUCCESS };
+    let Err(reason) = run() else { return ExitCode::SUCCESS };
     // Sem terminal, não há a quem dizer; o código de saída continua valendo.
-    writeln!(std::io::stderr(), "erro: {motivo}").ok();
+    writeln!(std::io::stderr(), "erro: {reason}").ok();
     ExitCode::FAILURE
 }
 
-fn rodar() -> Result<(), String> {
-    let argumentos: Vec<_> = std::env::args_os().skip(1).collect();
-    let arquivo = match argumentos.as_slice() {
+fn run() -> Result<(), String> {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let file = match arguments.as_slice() {
         [] => None,
-        [opcao, arquivo] if opcao == "--print" => Some(PathBuf::from(arquivo)),
-        _ => return Err("uso: puxa-app [--print arquivo.png]".to_owned()),
+        [option, file] if option == "--print" => Some(PathBuf::from(file)),
+        _ => return Err("uso: fetchrush-app [--print arquivo.png]".to_owned()),
     };
-    let dados = puxa_motor::pasta_de_dados().ok_or("o sistema não diz onde guardar os dados; defina PUXA_DIR")?;
+    let data =
+        fetchrush_engine::data_folder().ok_or("o sistema não diz onde guardar os dados; defina FETCHRUSH_DIR")?;
     // Se a janela fechar antes da foto, isto é o que fica.
-    let resultado = Arc::new(Mutex::new(match arquivo {
+    let result = Arc::new(Mutex::new(match file {
         Some(_) => Err("a janela fechou antes da foto".to_owned()),
         None => Ok(()),
     }));
-    let foto = arquivo.map(|arquivo| Foto {
-        arquivo,
-        quando: Instant::now() + ESPERA_DA_FOTO,
-        pedida: false,
-        resultado: Arc::clone(&resultado),
+    let capture = file.map(|file| Capture {
+        file,
+        when: Instant::now() + CAPTURE_DELAY,
+        requested: false,
+        result: Arc::clone(&result),
     });
-    let janela = ViewportBuilder::default()
+    let window = ViewportBuilder::default()
         .with_inner_size([1100.0, 720.0])
         .with_min_inner_size([760.0, 480.0])
         // Para a foto, sem tirar o foco de quem está usando o computador.
-        .with_active(foto.is_none());
-    let opcoes = eframe::NativeOptions { viewport: janela, ..Default::default() };
-    let aberta = eframe::run_native(
-        "Puxa",
-        opcoes,
-        Box::new(move |criacao| {
-            Ok(Box::new(Aplicativo { janela: Janela::abrir(&criacao.egui_ctx, dados, Tempos::default(), true), foto }))
+        .with_active(capture.is_none());
+    let options = eframe::NativeOptions { viewport: window, ..Default::default() };
+    let open = eframe::run_native(
+        "Fetchrush",
+        options,
+        Box::new(move |creation| {
+            Ok(Box::new(Application {
+                window: Window::open(&creation.egui_ctx, data, Timings::default(), true),
+                capture,
+            }))
         }),
     );
-    aberta.map_err(|erro| format!("a janela não abriu: {erro}"))?;
-    let resultado = resultado.lock().unwrap_or_else(PoisonError::into_inner);
-    resultado.clone()
+    open.map_err(|error| format!("a janela não abriu: {error}"))?;
+    let result = result.lock().unwrap_or_else(PoisonError::into_inner);
+    result.clone()
 }

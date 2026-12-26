@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/motor", "crates/falhas", "crates/cli", "crates/app"]
+members = ["crates/engine", "crates/faults", "crates/cli", "crates/app", "crates/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,8 +16,8 @@ unsafe_code = "forbid"
 all = "warn"
 
 [workspace.dependencies]
-puxa-motor = { path = "crates/motor", default-features = false }
-puxa-falhas = { path = "crates/falhas", default-features = false }
+fetchrush-engine = { path = "crates/engine", default-features = false }
+fetchrush-faults = { path = "crates/faults", default-features = false }
 
 bytes = "=1.12.2"
 chrono = { version = "=0.4.46", default-features = false, features = ["clock", "serde"] }

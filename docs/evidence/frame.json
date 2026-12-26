@@ -1,0 +1,13 @@
+{
+  "cap_ms": 16.0,
+  "frames": 240,
+  "items": 5000,
+  "max_ms": 10.34,
+  "measured": "eventos, tela e malha na CPU; o desenho na placa de vídeo não entra",
+  "median_ms": 0.81,
+  "p95_ms": 9.26,
+  "window": [
+    1440,
+    900
+  ]
+}

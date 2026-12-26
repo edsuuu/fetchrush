@@ -1,11 +1,12 @@
 {
-  "name": "puxa-qa",
+  "name": "fetchrush-qa",
   "private": true,
   "type": "module",
+  "description": "Testes da página e da extensão no Playwright",
   "scripts": {
-    "capturar": "node capturar.mjs"
+    "test": "playwright test"
   },
   "dependencies": {
-    "playwright-core": "1.66.1"
+    "@playwright/test": "1.66.1"
   }
 }

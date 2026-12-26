@@ -1,0 +1,11 @@
+{
+  "condition": "servidor de falhas do projeto em 127.0.0.1, limitado a 1 MiB/s por conexão; tempo do processo `fetchrush download` inteiro, compilado em release. Em um site de verdade, o ganho depende de o servidor limitar cada conexão.",
+  "date": "2026-12-24",
+  "file_mib": 32,
+  "machine": "macos aarch64",
+  "rate_per_connection_kib_s": 1024,
+  "seconds_1_connection": 32.51,
+  "seconds_8_connections": 4.3,
+  "sha256_matches": true,
+  "times_faster": 7.57
+}

@@ -1,4 +1,6 @@
-//! Os comandos do `puxa` sobre a mesma pasta de dados: fila, lista, Ctrl-C e a trava.
+//! Os comandos do `fetchrush` sobre a mesma pasta de dados: fila, lista, Ctrl-C e a trava.
+
+mod interrupter;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -9,464 +11,486 @@ use std::sync::{Arc, LazyLock};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant, SystemTime};
 
-use puxa_falhas::{Modo, Rota, Servidor, gerar, sha256};
+use fetchrush_faults::{Mode, Route, Server, generate, sha256};
+use interrupter::{Interrupter, own_console};
 use serde_json::Value;
 use tempfile::TempDir;
 
 const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
-const PRAZO: Duration = Duration::from_secs(60);
+const DEADLINE: Duration = Duration::from_secs(60);
 
-static SERVIDOR: LazyLock<Servidor> = LazyLock::new(Servidor::na_faixa);
+static SERVER: LazyLock<Server> = LazyLock::new(Server::in_range);
 
-struct Cena {
-    raiz: TempDir,
+struct Scene {
+    root: TempDir,
 }
 
-impl Cena {
-    fn nova() -> Self {
-        Self { raiz: tempfile::Builder::new().prefix("puxa-").tempdir().unwrap() }
+impl Scene {
+    fn new() -> Self {
+        Self { root: tempfile::Builder::new().prefix("fetchrush-").tempdir().unwrap() }
     }
 
-    fn destino(&self) -> PathBuf {
-        self.raiz.path().join("destino")
+    fn destination(&self) -> PathBuf {
+        self.root.path().join("destination")
     }
 
-    fn dados(&self) -> PathBuf {
-        self.raiz.path().join("dados")
+    fn data(&self) -> PathBuf {
+        self.root.path().join("data")
     }
 
-    fn comando(&self, argumentos: &[&str]) -> Command {
-        let mut comando = Command::new(env!("CARGO_BIN_EXE_puxa"));
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fetchrush"));
         // A pasta atual é a da cena: um `-o` esquecido não escreve fora dela.
-        comando.args(argumentos).current_dir(self.raiz.path()).env("PUXA_DIR", self.dados());
-        comando.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        comando
+        command.args(arguments).current_dir(self.root.path()).env("FETCHRUSH_DIR", self.data());
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        own_console(&mut command);
+        command
     }
 
-    fn iniciar(&self, argumentos: &[&str]) -> Processo {
-        let mut filho = self.comando(argumentos).spawn().unwrap();
+    fn start(&self, arguments: &[&str]) -> Process {
+        let mut child = self.command(arguments).spawn().unwrap();
         // Lidos à parte: um processo com o cano cheio nunca terminaria.
-        let stdout = ler(filho.stdout.take().unwrap());
-        let stderr = ler(filho.stderr.take().unwrap());
-        Processo { filho, stdout: Some(stdout), stderr: Some(stderr) }
+        let stdout = read(child.stdout.take().unwrap());
+        let stderr = read(child.stderr.take().unwrap());
+        Process { child, stdout: Some(stdout), stderr: Some(stderr) }
     }
 
-    fn puxa(&self, argumentos: &[&str]) -> Output {
-        self.iniciar(argumentos).terminar()
+    fn fetchrush(&self, arguments: &[&str]) -> Output {
+        self.start(arguments).finish()
     }
 
     /// Roda com a saída e o erro já sem leitor, como num `| head` que terminou.
-    fn puxa_sem_leitor(&self, argumentos: &[&str]) -> ExitStatus {
-        let mut filho = self.comando(argumentos).spawn().unwrap();
-        drop((filho.stdout.take(), filho.stderr.take()));
-        Processo { filho, stdout: None, stderr: None }.esperar()
+    fn fetchrush_without_reader(&self, arguments: &[&str]) -> ExitStatus {
+        let mut child = self.command(arguments).spawn().unwrap();
+        drop((child.stdout.take(), child.stderr.take()));
+        Process { child, stdout: None, stderr: None }.wait()
     }
 
-    fn lista(&self) -> Vec<Value> {
-        let fim = self.puxa(&["lista", "--json"]);
-        assert!(fim.status.success(), "{}", texto(&fim.stderr));
-        serde_json::from_slice(&fim.stdout).unwrap()
+    fn list(&self) -> Vec<Value> {
+        let end = self.fetchrush(&["list", "--json"]);
+        assert!(end.status.success(), "{}", text(&end.stderr));
+        serde_json::from_slice(&end.stdout).unwrap()
     }
 
-    fn arquivos(&self) -> Vec<String> {
-        let nomes = fs::read_dir(self.destino()).unwrap();
-        let mut nomes: Vec<_> = nomes.map(|entrada| entrada.unwrap().file_name().into_string().unwrap()).collect();
-        nomes.sort();
-        nomes
+    fn files(&self) -> Vec<String> {
+        let names = fs::read_dir(self.destination()).unwrap();
+        let mut names: Vec<_> = names.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
     }
 
     /// Bytes que o diário do download garante.
-    fn garantidos(&self, id: u64) -> u64 {
-        let Ok(diario) = fs::read(self.dados().join(format!("diarios/{id}.json"))) else { return 0 };
-        let diario: Value = serde_json::from_slice(&diario).unwrap();
-        let Some(trechos) = diario["fase"]["baixando_trechos"]["trechos"].as_array() else { return 0 };
-        trechos.iter().map(|trecho| trecho["posicao"].as_u64().unwrap() - trecho["inicio"].as_u64().unwrap()).sum()
+    fn guaranteed(&self, id: u64) -> u64 {
+        let Ok(journal) = fs::read(self.data().join(format!("journals/{id}.json"))) else { return 0 };
+        let journal: Value = serde_json::from_slice(&journal).unwrap();
+        let Some(segments) = journal["phase"]["downloading_segments"]["segments"].as_array() else { return 0 };
+        segments.iter().map(|segment| segment["position"].as_u64().unwrap() - segment["start"].as_u64().unwrap()).sum()
     }
 }
 
-fn ler(mut cano: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+fn read(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
-        let mut tudo = Vec::new();
-        cano.read_to_end(&mut tudo).unwrap();
-        tudo
+        let mut all = Vec::new();
+        pipe.read_to_end(&mut all).unwrap();
+        all
     })
 }
 
 /// Morre junto com o teste, passe ele ou não.
-struct Processo {
-    filho: Child,
+struct Process {
+    child: Child,
     stdout: Option<thread::JoinHandle<Vec<u8>>>,
     stderr: Option<thread::JoinHandle<Vec<u8>>>,
 }
 
-impl Processo {
-    fn vivo(&mut self) -> bool {
-        self.filho.try_wait().unwrap().is_none()
+impl Process {
+    fn alive(&mut self) -> bool {
+        self.child.try_wait().unwrap().is_none()
     }
 
-    fn esperar(&mut self) -> ExitStatus {
-        let comeco = Instant::now();
+    fn wait(&mut self) -> ExitStatus {
+        let began = Instant::now();
         loop {
-            if let Some(status) = self.filho.try_wait().unwrap() {
+            if let Some(status) = self.child.try_wait().unwrap() {
                 return status;
             }
-            assert!(comeco.elapsed() < PRAZO, "o puxa não terminou no prazo");
+            assert!(began.elapsed() < DEADLINE, "o fetchrush não terminou no prazo");
             sleep(Duration::from_millis(10));
         }
     }
 
-    fn terminar(mut self) -> Output {
-        let status = self.esperar();
-        let juntar = |linha: Option<thread::JoinHandle<Vec<u8>>>| linha.unwrap().join().unwrap();
-        Output { status, stdout: juntar(self.stdout.take()), stderr: juntar(self.stderr.take()) }
+    fn finish(mut self) -> Output {
+        let status = self.wait();
+        let join_reader = |reader: Option<thread::JoinHandle<Vec<u8>>>| reader.unwrap().join().unwrap();
+        Output { status, stdout: join_reader(self.stdout.take()), stderr: join_reader(self.stderr.take()) }
     }
 }
 
-impl Drop for Processo {
+impl Drop for Process {
     fn drop(&mut self) {
-        let _ = self.filho.kill();
-        let _ = self.filho.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
-fn texto(bytes: &[u8]) -> String {
+fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn esperar_ate(condicao: impl Fn() -> bool) {
-    let comeco = Instant::now();
-    while !condicao() {
-        assert!(comeco.elapsed() < PRAZO, "o download não andou no prazo");
+fn wait_until(condition: impl Fn() -> bool) {
+    let began = Instant::now();
+    while !condition() {
+        assert!(began.elapsed() < DEADLINE, "o download não andou no prazo");
         sleep(Duration::from_millis(5));
     }
 }
 
-fn publicar(caminho: &str, tamanho: usize, taxa: usize) -> (Arc<[u8]>, Arc<Rota>) {
-    let conteudo = gerar(tamanho as u64 + 7, tamanho);
-    let modo = Modo { conteudo: Arc::clone(&conteudo), taxa: Some(taxa as u64), ..Modo::default() };
-    (conteudo, SERVIDOR.publicar(caminho, modo))
+fn publish(path: &str, size: usize, rate: usize) -> (Arc<[u8]>, Arc<Route>) {
+    let content = generate(size as u64 + 7, size);
+    let mode = Mode { content: Arc::clone(&content), rate: Some(rate as u64), ..Mode::default() };
+    (content, SERVER.publish(path, mode))
 }
 
 /// Conteúdo e hora da última mudança do que só quem segura a trava pode gravar, e os nomes de tudo.
-fn retrato(dados: &Path) -> BTreeMap<String, Option<(Vec<u8>, SystemTime)>> {
-    let mut tudo = BTreeMap::new();
-    for pasta in [dados.to_owned(), dados.join("diarios")] {
-        for entrada in fs::read_dir(pasta).unwrap().map(Result::unwrap) {
-            let nome = entrada.file_name().into_string().unwrap();
+fn folder_state(data: &Path) -> BTreeMap<String, Option<(Vec<u8>, SystemTime)>> {
+    let mut all = BTreeMap::new();
+    for folder in [data.to_owned(), data.join("journals")] {
+        for entry in fs::read_dir(folder).unwrap().map(Result::unwrap) {
+            let name = entry.file_name().into_string().unwrap();
             // O diário do download em andamento muda sozinho, e o provisório dele vai e volta.
-            if nome == "1.tmp" {
+            if name == "1.tmp" {
                 continue;
             }
-            let estado = nome.starts_with("estado.json");
-            let visto =
-                estado.then(|| (fs::read(entrada.path()).unwrap(), entrada.metadata().unwrap().modified().unwrap()));
-            tudo.insert(nome, visto);
+            let state = name.starts_with("state.json");
+            let seen = state.then(|| (fs::read(entry.path()).unwrap(), entry.metadata().unwrap().modified().unwrap()));
+            all.insert(name, seen);
         }
     }
-    tudo
+    all
 }
 
 #[test]
-fn criterio_39_com_a_trava_ocupada_todo_comando_sai_com_codigo_3() {
-    let cena = Cena::nova();
-    publicar("/c39/a.bin", 8 * MIB, 32 * KIB);
-    let (_, rota_b) = publicar("/c39/b.bin", KIB, MIB);
-    let (a, b) = (SERVIDOR.url("/c39/a.bin"), SERVIDOR.url("/c39/b.bin"));
-    let mut lento = cena.iniciar(&["baixar", &a, "-o", "destino"]);
-    esperar_ate(|| cena.garantidos(1) > 0);
-    let antes = retrato(&cena.dados());
+fn criterion_39_with_the_lock_taken_every_command_exits_with_code_3() {
+    let scene = Scene::new();
+    publish("/c39/a.bin", 8 * MIB, 32 * KIB);
+    let (_, route_b) = publish("/c39/b.bin", KIB, MIB);
+    let (a, b) = (SERVER.url("/c39/a.bin"), SERVER.url("/c39/b.bin"));
+    let mut slow = scene.start(&["download", &a, "-o", "destination"]);
+    wait_until(|| scene.guaranteed(1) > 0);
+    let before = folder_state(&scene.data());
 
-    let comandos: [&[&str]; 7] = [
-        &["baixar", &b, "-o", "destino-b"],
-        &["remover", "1", "--apagar-parcial"],
-        &["servir"],
-        &["servir", "--ate-concluir"],
-        &["adicionar", &b],
-        &["lista"],
-        &["lista", "--json"],
+    let commands: [&[&str]; 7] = [
+        &["download", &b, "-o", "destination-b"],
+        &["remove", "1", "--delete-partial"],
+        &["serve"],
+        &["serve", "--until-done"],
+        &["add", &b],
+        &["list"],
+        &["list", "--json"],
     ];
-    for comando in comandos {
-        let fim = cena.puxa(comando);
+    for command in commands {
+        let end = scene.fetchrush(command);
 
-        assert_eq!(fim.status.code(), Some(3), "{comando:?}");
-        // Um `baixar` não tem API: `adicionar` e `lista` não têm a quem pedir.
-        let saida = match comando[0] {
-            "adicionar" | "lista" => "feche a outra instância ou espere ela terminar",
-            _ => "use `puxa adicionar <URL>` ou feche a outra instância",
+        assert_eq!(end.status.code(), Some(3), "{command:?}");
+        // Um `download` não tem API: `add` e `list` não têm a quem pedir.
+        let output = match command[0] {
+            "add" | "list" => "feche a outra instância ou espere ela terminar",
+            _ => "use `fetchrush add <URL>` ou feche a outra instância",
         };
         assert_eq!(
-            texto(&fim.stderr),
-            format!("erro: o Puxa já está aberto nesta pasta de dados; {saida}\n"),
-            "{comando:?}"
+            text(&end.stderr),
+            format!("erro: o Fetchrush já está aberto nesta pasta de dados; {output}\n"),
+            "{command:?}"
         );
-        assert_eq!(texto(&fim.stdout), "", "{comando:?}");
+        assert_eq!(text(&end.stdout), "", "{command:?}");
     }
 
-    assert!(lento.vivo(), "os comandos não esperaram o primeiro acabar");
-    assert_eq!(retrato(&cena.dados()), antes);
-    assert_eq!(rota_b.pedidos(), 0);
-    assert!(!cena.raiz.path().join("destino-b").exists());
-    assert_eq!(cena.arquivos(), ["a.bin.puxa"]);
+    assert!(slow.alive(), "os comandos não esperaram o primeiro acabar");
+    assert_eq!(folder_state(&scene.data()), before);
+    assert_eq!(route_b.requests(), 0);
+    assert!(!scene.root.path().join("destination-b").exists());
+    assert_eq!(scene.files(), ["a.bin.fetchrush"]);
 
-    drop(lento);
-    let lista = cena.lista();
-    assert_eq!(lista.len(), 1);
-    assert_eq!(lista[0]["situacao"]["tipo"], "na_fila");
-    assert!(lista[0]["baixados"].as_u64().unwrap() > 0, "o progresso de quem morreu está na lista");
+    drop(slow);
+    let list = scene.list();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["status"]["type"], "queued");
+    assert!(list[0]["downloaded"].as_u64().unwrap() > 0, "o progresso de quem morreu está na lista");
 }
 
-/// O mesmo sinal do Ctrl-C no terminal.
-#[cfg(unix)]
-fn interromper(processo: Processo) -> Output {
-    let pid = processo.filho.id().to_string();
-    assert!(Command::new("kill").args(["-INT", &pid]).status().unwrap().success());
-    processo.terminar()
+fn interrupt(interrupter: &mut Interrupter, process: Process) -> Output {
+    interrupter.interrupt(process.child.id());
+    process.finish()
 }
 
-#[cfg(unix)]
 #[test]
-fn criterio_24_ctrl_c_no_servir_deixa_na_fila_com_o_progresso() {
-    let cena = Cena::nova();
-    publicar("/c24-servir/a.bin", 8 * MIB, 128 * KIB);
-    assert!(cena.puxa(&["adicionar", &SERVIDOR.url("/c24-servir/a.bin"), "-o", "destino"]).status.success());
-    let processo = cena.iniciar(&["servir", "--sem-api"]);
-    esperar_ate(|| cena.garantidos(1) > 0);
+fn criterion_24_ctrl_c_on_serve_leaves_it_queued_with_the_progress() {
+    let mut interrupter = Interrupter::start();
+    let scene = Scene::new();
+    publish("/c24-serve/a.bin", 8 * MIB, 128 * KIB);
+    assert!(scene.fetchrush(&["add", &SERVER.url("/c24-serve/a.bin"), "-o", "destination"]).status.success());
+    let process = scene.start(&["serve", "--no-api"]);
+    wait_until(|| scene.guaranteed(1) > 0);
 
-    let interrompido = interromper(processo);
+    let interrupted = interrupt(&mut interrupter, process);
 
-    assert_eq!(interrompido.status.code(), Some(0), "{}", texto(&interrompido.stderr));
-    let lista = cena.lista();
-    assert_eq!(lista[0]["situacao"]["tipo"], "na_fila");
-    assert_eq!(lista[0]["baixados"].as_u64(), Some(cena.garantidos(1)));
-    assert_eq!(cena.arquivos(), ["a.bin.puxa"]);
+    assert_eq!(interrupted.status.code(), Some(0), "{}", text(&interrupted.stderr));
+    let list = scene.list();
+    assert_eq!(list[0]["status"]["type"], "queued");
+    assert_eq!(list[0]["downloaded"].as_u64(), Some(scene.guaranteed(1)));
+    assert_eq!(scene.files(), ["a.bin.fetchrush"]);
 }
 
-#[cfg(unix)]
 #[test]
-fn criterio_24_ctrl_c_pausa_limpo_e_rodar_de_novo_retoma() {
-    let cena = Cena::nova();
-    let (origem, rota) = publicar("/c24/a.bin", 8 * MIB, 128 * KIB);
-    let url = SERVIDOR.url("/c24/a.bin");
-    let processo = cena.iniciar(&["baixar", &url, "-o", "destino"]);
-    esperar_ate(|| cena.garantidos(1) > 0);
+fn criterion_24_ctrl_c_pauses_cleanly_and_running_again_resumes() {
+    let mut interrupter = Interrupter::start();
+    let scene = Scene::new();
+    let (source, route) = publish("/c24/a.bin", 8 * MIB, 128 * KIB);
+    let url = SERVER.url("/c24/a.bin");
+    let process = scene.start(&["download", &url, "-o", "destination"]);
+    wait_until(|| scene.guaranteed(1) > 0);
 
-    let interrompido = interromper(processo);
+    let interrupted = interrupt(&mut interrupter, process);
 
-    let mensagens = texto(&interrompido.stderr);
-    assert_eq!(interrompido.status.code(), Some(130), "{mensagens}");
-    assert!(mensagens.ends_with("erro: pausado; rode o mesmo comando para continuar\n"), "{mensagens}");
-    let lista = cena.lista();
-    assert_eq!(lista[0]["situacao"]["tipo"], "pausado");
-    let guardados = cena.garantidos(1);
-    assert_eq!(lista[0]["baixados"].as_u64(), Some(guardados));
+    let messages = text(&interrupted.stderr);
+    assert_eq!(interrupted.status.code(), Some(130), "{messages}");
+    assert!(messages.ends_with("erro: pausado; rode o mesmo comando para continuar\n"), "{messages}");
+    let list = scene.list();
+    assert_eq!(list[0]["status"]["type"], "paused");
+    let saved = scene.guaranteed(1);
+    assert_eq!(list[0]["downloaded"].as_u64(), Some(saved));
 
-    let pedidos = rota.intervalos().len();
-    let fim = cena.puxa(&["baixar", &url, "-o", "destino"]);
+    let requests = route.ranges().len();
+    let end = scene.fetchrush(&["download", &url, "-o", "destination"]);
 
-    assert!(fim.status.success(), "{}", texto(&fim.stderr));
-    assert_eq!(sha256(&fs::read(cena.destino().join("a.bin")).unwrap()), sha256(&origem));
-    let pedidos: u64 = rota.intervalos()[pedidos + 1..].iter().map(|(inicio, fim)| fim - inicio + 1).sum();
-    assert_eq!(pedidos, 8 * MIB as u64 - guardados);
-    assert_eq!(cena.lista().len(), 1);
+    assert!(end.status.success(), "{}", text(&end.stderr));
+    assert_eq!(sha256(&fs::read(scene.destination().join("a.bin")).unwrap()), sha256(&source));
+    let requests: u64 = route.ranges()[requests + 1..].iter().map(|(start, end)| end - start + 1).sum();
+    assert_eq!(requests, 8 * MIB as u64 - saved);
+    assert_eq!(scene.list().len(), 1);
 }
 
-#[cfg(unix)]
 #[test]
-fn criterio_24_ctrl_c_no_segundo_endereco_e_rodar_de_novo_nao_repete_o_primeiro() {
-    let cena = Cena::nova();
-    let (_, rota_a) = publicar("/c24-lote/a.bin", MIB, 100 * MIB);
-    let (origem_b, _) = publicar("/c24-lote/b.bin", 8 * MIB, 128 * KIB);
-    publicar("/c24-lote/c.bin", KIB, MIB);
-    let [a, b, c] = ["a", "b", "c"].map(|nome| SERVIDOR.url(&format!("/c24-lote/{nome}.bin")));
-    let comando = ["baixar", &a, &b, &c, "-o", "destino"];
-    let processo = cena.iniciar(&comando);
-    esperar_ate(|| cena.garantidos(2) > 0);
+fn criterion_24_ctrl_c_on_the_second_address_and_running_again_does_not_repeat_the_first() {
+    let mut interrupter = Interrupter::start();
+    let scene = Scene::new();
+    let (_, route_a) = publish("/c24-batch/a.bin", MIB, 100 * MIB);
+    let (source_b, _) = publish("/c24-batch/b.bin", 8 * MIB, 128 * KIB);
+    publish("/c24-batch/c.bin", KIB, MIB);
+    let [a, b, c] = ["a", "b", "c"].map(|name| SERVER.url(&format!("/c24-batch/{name}.bin")));
+    let command = ["download", &a, &b, &c, "-o", "destination"];
+    let process = scene.start(&command);
+    wait_until(|| scene.guaranteed(2) > 0);
 
-    let interrompido = interromper(processo);
+    let interrupted = interrupt(&mut interrupter, process);
 
-    let mensagens = texto(&interrompido.stderr);
-    assert_eq!(interrompido.status.code(), Some(130), "{mensagens}");
-    assert!(mensagens.ends_with("erro: pausado; rode o mesmo comando para continuar\n"), "{mensagens}");
-    let pedidos = rota_a.pedidos();
+    let messages = text(&interrupted.stderr);
+    assert_eq!(interrupted.status.code(), Some(130), "{messages}");
+    assert!(messages.ends_with("erro: pausado; rode o mesmo comando para continuar\n"), "{messages}");
+    let requests = route_a.requests();
 
-    let fim = cena.puxa(&comando);
+    let end = scene.fetchrush(&command);
 
-    assert!(fim.status.success(), "{}", texto(&fim.stderr));
-    assert_eq!(cena.arquivos(), ["a.bin", "b.bin", "c.bin"]);
-    assert_eq!(rota_a.pedidos(), pedidos, "o que já estava pronto não volta à rede");
-    assert_eq!(sha256(&fs::read(cena.destino().join("b.bin")).unwrap()), sha256(&origem_b));
-    let mostrados = texto(&fim.stdout);
-    let nomes: Vec<_> = mostrados.lines().map(|linha| Path::new(linha).file_name().unwrap()).collect();
-    assert_eq!(nomes, ["a.bin", "b.bin", "c.bin"]);
+    assert!(end.status.success(), "{}", text(&end.stderr));
+    assert_eq!(scene.files(), ["a.bin", "b.bin", "c.bin"]);
+    assert_eq!(route_a.requests(), requests, "o que já estava pronto não volta à rede");
+    assert_eq!(sha256(&fs::read(scene.destination().join("b.bin")).unwrap()), sha256(&source_b));
+    let shown = text(&end.stdout);
+    let names: Vec<_> = shown.lines().map(|line| Path::new(line).file_name().unwrap()).collect();
+    assert_eq!(names, ["a.bin", "b.bin", "c.bin"]);
 }
 
-/// Entre o arquivo ficar pronto e o `puxa` perceber passa até um quarto de segundo.
-#[cfg(unix)]
+/// Entre o arquivo ficar pronto e o `fetchrush` perceber passa até um quarto de segundo.
 #[test]
-fn criterio_24_ctrl_c_com_o_arquivo_recem_concluido_nao_o_repete() {
-    publicar("/c24-pronto/a.bin", KIB, MIB);
-    publicar("/c24-pronto/b.bin", KIB, MIB);
-    let [a, b] = ["a", "b"].map(|nome| SERVIDOR.url(&format!("/c24-pronto/{nome}.bin")));
-    let interromper_com_a_pronto = |cena: &Cena, comando: &[&str]| {
-        let processo = cena.iniciar(comando);
-        esperar_ate(|| cena.destino().join("a.bin").exists());
-        interromper(processo)
+fn criterion_24_ctrl_c_with_the_file_just_completed_does_not_repeat_it() {
+    publish("/c24-ready/a.bin", KIB, MIB);
+    publish("/c24-ready/b.bin", KIB, MIB);
+    let [a, b] = ["a", "b"].map(|name| SERVER.url(&format!("/c24-ready/{name}.bin")));
+    let mut interrupter = Interrupter::start();
+    let mut interrupt_when_a_is_ready = |scene: &Scene, command: &[&str]| {
+        let process = scene.start(command);
+        wait_until(|| scene.destination().join("a.bin").exists());
+        interrupt(&mut interrupter, process)
     };
 
-    let sozinho = Cena::nova();
-    let fim = interromper_com_a_pronto(&sozinho, &["baixar", &a, "-o", "destino"]);
-    assert_eq!(fim.status.code(), Some(0), "não ficou nada para continuar: {}", texto(&fim.stderr));
+    let alone = Scene::new();
+    let end = interrupt_when_a_is_ready(&alone, &["download", &a, "-o", "destination"]);
+    assert_eq!(end.status.code(), Some(0), "não ficou nada para continuar: {}", text(&end.stderr));
 
-    let lote = Cena::nova();
-    let comando = ["baixar", &a, &b, "-o", "destino"];
-    let fim = interromper_com_a_pronto(&lote, &comando);
-    assert_eq!(fim.status.code(), Some(130), "{}", texto(&fim.stderr));
-    assert!(lote.puxa(&comando).status.success());
-    assert_eq!(lote.arquivos(), ["a.bin", "b.bin"]);
+    let batch = Scene::new();
+    let command = ["download", &a, &b, "-o", "destination"];
+    let end = interrupt_when_a_is_ready(&batch, &command);
+    assert_eq!(end.status.code(), Some(130), "{}", text(&end.stderr));
+    assert!(batch.fetchrush(&command).status.success());
+    assert_eq!(batch.files(), ["a.bin", "b.bin"]);
 }
 
 #[test]
-fn criterio_24_repetir_o_lote_que_falhou_so_baixa_o_que_faltou() {
-    let cena = Cena::nova();
-    let (_, rota_a) = publicar("/c24-falha/a.bin", KIB, MIB);
-    let [a, b] = ["a", "b"].map(|nome| SERVIDOR.url(&format!("/c24-falha/{nome}.bin")));
-    let comando = ["baixar", &a, &b, "-o", "destino"];
-    assert_eq!(cena.puxa(&comando).status.code(), Some(1));
-    publicar("/c24-falha/b.bin", KIB, MIB);
-    let pedidos = rota_a.pedidos();
+fn criterion_24_repeating_the_failed_batch_only_downloads_what_was_missing() {
+    let scene = Scene::new();
+    let (_, route_a) = publish("/c24-failure/a.bin", KIB, MIB);
+    let [a, b] = ["a", "b"].map(|name| SERVER.url(&format!("/c24-failure/{name}.bin")));
+    let command = ["download", &a, &b, "-o", "destination"];
+    assert_eq!(scene.fetchrush(&command).status.code(), Some(1));
+    publish("/c24-failure/b.bin", KIB, MIB);
+    let requests = route_a.requests();
 
-    assert!(cena.puxa(&comando).status.success());
+    assert!(scene.fetchrush(&command).status.success());
 
-    assert_eq!(cena.arquivos(), ["a.bin", "b.bin"]);
-    assert_eq!(rota_a.pedidos(), pedidos);
+    assert_eq!(scene.files(), ["a.bin", "b.bin"]);
+    assert_eq!(route_a.requests(), requests);
 
     // Sem nada pendente é um pedido novo, como sempre foi com um endereço só.
-    assert!(cena.puxa(&comando).status.success());
-    assert_eq!(cena.arquivos(), ["a (1).bin", "a.bin", "b (1).bin", "b.bin"]);
+    assert!(scene.fetchrush(&command).status.success());
+    assert_eq!(scene.files(), ["a (1).bin", "a.bin", "b (1).bin", "b.bin"]);
 }
 
 #[test]
-fn criterio_24_adicionar_remover_servir_e_lista() {
-    let cena = Cena::nova();
-    let (origem, _) = publicar("/fila/a.bin", MIB, 100 * MIB);
-    let (_, rota_b) = publicar("/fila/b.bin", MIB, 100 * MIB);
-    let (a, b) = (SERVIDOR.url("/fila/a.bin"), SERVIDOR.url("/fila/b.bin"));
+fn criterion_24_add_remove_serve_and_list() {
+    let scene = Scene::new();
+    let (source, _) = publish("/queue/a.bin", MIB, 100 * MIB);
+    let (_, route_b) = publish("/queue/b.bin", MIB, 100 * MIB);
+    let (a, b) = (SERVER.url("/queue/a.bin"), SERVER.url("/queue/b.bin"));
 
-    let adicionados = cena.puxa(&["adicionar", &a, &b, "-o", "destino"]);
-    assert!(adicionados.status.success(), "{}", texto(&adicionados.stderr));
-    assert_eq!(texto(&adicionados.stdout), format!("1  {a}\n2  {b}\n"));
-    let lista = cena.lista();
-    assert_eq!(lista.len(), 2);
-    assert!(lista.iter().all(|download| download["situacao"]["tipo"] == "na_fila" && download["fila"] == "Principal"));
-    assert!(cena.puxa(&["remover", "2"]).status.success());
+    let added = scene.fetchrush(&["add", &a, &b, "-o", "destination"]);
+    assert!(added.status.success(), "{}", text(&added.stderr));
+    assert_eq!(text(&added.stdout), format!("1  {a}\n2  {b}\n"));
+    let list = scene.list();
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|download| download["status"]["type"] == "queued" && download["queue"] == "Principal"));
+    assert!(scene.fetchrush(&["remove", "2"]).status.success());
 
-    let servido = cena.puxa(&["servir", "--sem-api", "--ate-concluir"]);
+    let served = scene.fetchrush(&["serve", "--no-api", "--until-done"]);
 
-    assert!(servido.status.success(), "{}", texto(&servido.stderr));
-    let caminho = cena.destino().join("a.bin");
-    assert!(texto(&servido.stdout).contains(caminho.to_str().unwrap()), "{}", texto(&servido.stdout));
-    assert_eq!(sha256(&fs::read(caminho).unwrap()), sha256(&origem));
-    assert_eq!(rota_b.pedidos(), 0);
-    assert_eq!(cena.lista()[0]["situacao"]["tipo"], "concluido");
-    let humana = texto(&cena.puxa(&["lista"]).stdout);
-    assert!(humana.contains("concluído") && humana.contains("100%") && humana.contains("a.bin"), "{humana}");
+    assert!(served.status.success(), "{}", text(&served.stderr));
+    let path = scene.destination().join("a.bin");
+    assert!(text(&served.stdout).contains(path.to_str().unwrap()), "{}", text(&served.stdout));
+    assert_eq!(sha256(&fs::read(path).unwrap()), sha256(&source));
+    assert_eq!(route_b.requests(), 0);
+    assert_eq!(scene.list()[0]["status"]["type"], "completed");
+    let human = text(&scene.fetchrush(&["list"]).stdout);
+    assert!(human.contains("concluído") && human.contains("100%") && human.contains("a.bin"), "{human}");
 }
 
 #[test]
-fn baixar_com_json_sai_em_linhas_com_o_andamento_e_os_trechos() {
-    let cena = Cena::nova();
-    publicar("/json/a.bin", 4 * MIB, MIB);
+fn download_with_json_prints_lines_with_progress_and_segments() {
+    let scene = Scene::new();
+    publish("/json/a.bin", 4 * MIB, MIB);
 
-    let fim = cena.puxa(&["baixar", &SERVIDOR.url("/json/a.bin"), "-o", "destino", "--json"]);
+    let end = scene.fetchrush(&["download", &SERVER.url("/json/a.bin"), "-o", "destination", "--json"]);
 
-    assert!(fim.status.success(), "{}", texto(&fim.stderr));
-    let linhas: Vec<Value> = texto(&fim.stdout).lines().map(|linha| serde_json::from_str(linha).unwrap()).collect();
-    let andando =
-        |linha: &Value| linha["situacao"]["tipo"] == "baixando" && !linha["trechos"].as_array().unwrap().is_empty();
-    assert!(linhas.iter().any(andando), "{linhas:?}");
-    let ultima = linhas.last().unwrap();
-    assert_eq!(ultima["situacao"]["tipo"], "concluido");
+    assert!(end.status.success(), "{}", text(&end.stderr));
+    let lines: Vec<Value> = text(&end.stdout).lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    let running =
+        |line: &Value| line["status"]["type"] == "downloading" && !line["segments"].as_array().unwrap().is_empty();
+    assert!(lines.iter().any(running), "{lines:?}");
+    let last = lines.last().unwrap();
+    assert_eq!(last["status"]["type"], "completed");
     // Os dois lados pela pasta real: no macOS, o `/var` do `TMPDIR` é um atalho para `/private/var`.
-    let real = |caminho: PathBuf| fs::canonicalize(caminho).unwrap();
-    let informado = PathBuf::from(ultima["situacao"]["caminho"].as_str().unwrap());
-    assert_eq!(real(informado), real(cena.destino().join("a.bin")));
-    assert_eq!(ultima["baixados"], ultima["total"]);
+    let real = |path: PathBuf| fs::canonicalize(path).unwrap();
+    let reported = PathBuf::from(last["status"]["path"].as_str().unwrap());
+    assert_eq!(real(reported), real(scene.destination().join("a.bin")));
+    assert_eq!(last["downloaded"], last["total"]);
 }
 
 #[test]
-fn erro_sai_com_codigo_1_em_uma_linha_e_os_outros_enderecos_seguem() {
-    let cena = Cena::nova();
-    publicar("/erro/ok.bin", KIB, MIB);
-    let (ruim, ok) = (SERVIDOR.url("/erro/nao-existe"), SERVIDOR.url("/erro/ok.bin"));
-    let uma_linha = |argumentos: &[&str], esperado: &str| {
-        let fim = cena.puxa(argumentos);
-        assert_eq!(fim.status.code(), Some(1), "{argumentos:?}");
-        assert_eq!(texto(&fim.stderr), format!("{esperado}\n"), "{argumentos:?}");
+fn error_exits_with_code_1_in_one_line_and_the_other_addresses_go_on() {
+    let scene = Scene::new();
+    publish("/error/ok.bin", KIB, MIB);
+    let (bad, ok) = (SERVER.url("/error/missing"), SERVER.url("/error/ok.bin"));
+    let one_line = |arguments: &[&str], expected: &str| {
+        let end = scene.fetchrush(arguments);
+        assert_eq!(end.status.code(), Some(1), "{arguments:?}");
+        assert_eq!(text(&end.stderr), format!("{expected}\n"), "{arguments:?}");
     };
 
-    let fim = cena.puxa(&["baixar", "ftp://127.0.0.1/x", &ruim, &ok, "-o", "destino"]);
-    assert_eq!(fim.status.code(), Some(1));
-    let inicio = "erro: endereço inválido: só http e https\nerro: o servidor respondeu com o código 404\n";
-    assert!(texto(&fim.stderr).starts_with(inicio), "{}", texto(&fim.stderr));
-    assert_eq!(cena.arquivos(), ["ok.bin"]);
+    let end = scene.fetchrush(&["download", "ftp://127.0.0.1/x", &bad, &ok, "-o", "destination"]);
+    assert_eq!(end.status.code(), Some(1));
+    let start = "erro: endereço inválido: só http e https\nerro: o servidor respondeu com o código 404\n";
+    assert!(text(&end.stderr).starts_with(start), "{}", text(&end.stderr));
+    assert_eq!(scene.files(), ["ok.bin"]);
 
-    uma_linha(&["remover", "99"], "erro: não há download 99");
-    uma_linha(&["adicionar", &ok, "--fila", "Nenhuma"], "erro: não há fila chamada Nenhuma");
-    assert!(cena.puxa(&["adicionar", &ruim, "-o", "destino"]).status.success());
-    // É o mesmo que o `baixar` deixou com erro, e não outra cópia.
-    uma_linha(&["servir", "--sem-api", "--ate-concluir"], "erro: download 1: o servidor respondeu com o código 404");
+    one_line(&["remove", "99"], "erro: não há download 99");
+    one_line(&["add", &ok, "--queue", "Nenhuma"], "erro: não há fila chamada Nenhuma");
+    assert!(scene.fetchrush(&["add", &bad, "-o", "destination"]).status.success());
+    // É o mesmo que o `download` deixou com erro, e não outra cópia.
+    one_line(&["serve", "--no-api", "--until-done"], "erro: download 1: o servidor respondeu com o código 404");
 }
 
 #[test]
-fn criterio_24_argumento_errado_sai_em_uma_linha() {
-    let cena = Cena::nova();
+fn criterion_24_wrong_argument_prints_one_line() {
+    let scene = Scene::new();
     let url = "http://127.0.0.1:9/a";
-    let casos: [(&[&str], &str); 8] = [
+    let cases: [(&[&str], &str); 8] = [
         (
-            &["baixar", "nao-e-url"],
-            "'nao-e-url' não serve em <URLS>...: não é um endereço completo, como https://exemplo.org/arquivo",
+            &["download", "not-a-url"],
+            "'not-a-url' não serve em <URLS>...: não é um endereço completo, como https://exemplo.org/arquivo",
         ),
-        (&["baixar", "--conexoes", "99", url], "'99' não serve em --conexoes <CONEXOES>: use de 1 a 16"),
-        (&["remover", "a\nb"], "'a b' não serve em <ID>: use o número que aparece no `puxa lista`"),
-        (&["baixar"], "faltou <URLS>..."),
-        (&["baixar", url, "--conexoes"], "falta o valor de --conexoes <CONEXOES>"),
-        (&["lista", "--nada"], "o puxa não conhece --nada"),
-        (&["nada"], "o puxa não conhece nada"),
-        (&["lista", "--json=1"], "não entendi o comando"),
+        (&["download", "--connections", "99", url], "'99' não serve em --connections <N>: use de 1 a 16"),
+        (&["remove", "a\nb"], "'a b' não serve em <ID>: use o número que aparece no `fetchrush list`"),
+        (&["download"], "faltou <URLS>..."),
+        (&["download", url, "--connections"], "falta o valor de --connections <N>"),
+        (&["list", "--nothing"], "o fetchrush não conhece --nothing"),
+        (&["nothing"], "o fetchrush não conhece nothing"),
+        (&["list", "--json=1"], "não entendi o comando"),
     ];
-    for (argumentos, esperado) in casos {
-        let fim = cena.puxa(argumentos);
+    for (arguments, expected) in cases {
+        let end = scene.fetchrush(arguments);
 
-        assert_eq!(fim.status.code(), Some(2), "{argumentos:?}");
-        assert_eq!(texto(&fim.stderr), format!("erro: {esperado}; veja puxa --help\n"), "{argumentos:?}");
-        assert_eq!(texto(&fim.stdout), "", "{argumentos:?}");
+        assert_eq!(end.status.code(), Some(2), "{arguments:?}");
+        assert_eq!(text(&end.stderr), format!("erro: {expected}; veja fetchrush --help\n"), "{arguments:?}");
+        assert_eq!(text(&end.stdout), "", "{arguments:?}");
     }
-    assert!(!cena.dados().exists(), "argumento errado não chega à pasta de dados");
+    assert!(!scene.data().exists(), "argumento errado não chega à pasta de dados");
 
-    for argumentos in [["--help"], ["--version"]] {
-        let fim = cena.puxa(&argumentos);
-        assert!(fim.status.success() && !fim.stdout.is_empty(), "{argumentos:?}");
+    for arguments in [["--help"], ["--version"]] {
+        let end = scene.fetchrush(&arguments);
+        assert!(end.status.success() && !end.stdout.is_empty(), "{arguments:?}");
     }
-    assert!(texto(&cena.puxa(&[]).stderr).contains("Usage: puxa"));
+    assert!(text(&scene.fetchrush(&[]).stderr).contains("Uso: fetchrush"));
+}
+
+/// O que não for trocado aqui volta para o inglês do `clap`, também num comando novo.
+#[test]
+fn help_has_no_english_from_the_library() {
+    let scene = Scene::new();
+    let mut requests = vec![vec!["--help"], vec!["help"], vec!["help", "download"], vec!["help", "help"]];
+    requests.extend(["download", "add", "list", "remove", "serve"].map(|command| vec![command, "--help"]));
+    for request in requests {
+        let end = scene.fetchrush(&request);
+
+        let help = text(&end.stdout);
+        assert!(end.status.success() && !help.is_empty(), "{request:?}: {}", text(&end.stderr));
+        for english in ["Usage:", "Commands:", "Arguments:", "Options:", "[OPTIONS]", "[default", "Print "] {
+            assert!(!help.contains(english), "{request:?} traz {english:?}:\n{help}");
+        }
+    }
+    for request in [vec!["--help"], vec!["download", "-h"]] {
+        let help = text(&scene.fetchrush(&request).stdout);
+        assert!(
+            help.contains("Uso: fetchrush") && help.contains("Opções:") && help.contains("Mostra esta ajuda"),
+            "{help}"
+        );
+    }
 }
 
 #[test]
-fn quem_le_fechar_o_cano_nao_derruba_o_download() {
-    let cena = Cena::nova();
-    publicar("/cano/a.bin", KIB, MIB);
-    let (origem, _) = publicar("/cano/b.bin", 2 * MIB, 4 * MIB);
-    publicar("/cano/c.bin", KIB, MIB);
-    let [a, b, c, ruim] = ["a.bin", "b.bin", "c.bin", "nao-existe"].map(|nome| SERVIDOR.url(&format!("/cano/{nome}")));
-    assert!(cena.puxa(&["adicionar", &ruim, &a, &b, "-o", "destino"]).status.success());
+fn reader_closing_the_pipe_does_not_bring_down_the_download() {
+    let scene = Scene::new();
+    publish("/pipe/a.bin", KIB, MIB);
+    let (source, _) = publish("/pipe/b.bin", 2 * MIB, 4 * MIB);
+    publish("/pipe/c.bin", KIB, MIB);
+    let [a, b, c, bad] = ["a.bin", "b.bin", "c.bin", "missing"].map(|name| SERVER.url(&format!("/pipe/{name}")));
+    assert!(scene.fetchrush(&["add", &bad, &a, &b, "-o", "destination"]).status.success());
 
     // Um conclui e outro falha enquanto o maior ainda anda: cada um tenta escrever num cano fechado.
-    assert_eq!(cena.puxa_sem_leitor(&["servir", "--sem-api", "--ate-concluir"]).code(), Some(1));
+    assert_eq!(scene.fetchrush_without_reader(&["serve", "--no-api", "--until-done"]).code(), Some(1));
 
-    let situacoes: Vec<_> = cena.lista().iter().map(|download| download["situacao"]["tipo"].clone()).collect();
-    assert_eq!(situacoes, ["erro", "concluido", "concluido"]);
-    assert_eq!(sha256(&fs::read(cena.destino().join("b.bin")).unwrap()), sha256(&origem));
+    let statuses: Vec<_> = scene.list().iter().map(|download| download["status"]["type"].clone()).collect();
+    assert_eq!(statuses, ["error", "completed", "completed"]);
+    assert_eq!(sha256(&fs::read(scene.destination().join("b.bin")).unwrap()), sha256(&source));
 
-    assert_eq!(cena.puxa_sem_leitor(&["baixar", &ruim, &c, "-o", "destino"]).code(), Some(1));
-    assert!(cena.destino().join("c.bin").exists(), "o endereço seguinte foi baixado");
+    assert_eq!(scene.fetchrush_without_reader(&["download", &bad, &c, "-o", "destination"]).code(), Some(1));
+    assert!(scene.destination().join("c.bin").exists(), "o endereço seguinte foi baixado");
 }

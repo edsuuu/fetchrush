@@ -1,4 +1,4 @@
-//! `adicionar` e `lista` com outra instância segurando a pasta de dados: pela API dela, ou código 3.
+//! `add` e `list` com outra instância segurando a pasta de dados: pela API dela, ou código 3.
 
 use std::fs;
 use std::io::Read;
@@ -8,248 +8,249 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use puxa_falhas::{Modo, Servidor, escutar_na_faixa, gerar, sha256};
+use fetchrush_faults::{Mode, Server, generate, listen_in_range, sha256};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const KIB: usize = 1024;
-const PRAZO: Duration = Duration::from_secs(60);
+const DEADLINE: Duration = Duration::from_secs(60);
 
-const SEM_API: &str =
-    "erro: o Puxa já está aberto nesta pasta de dados; feche a outra instância ou espere ela terminar\n";
-const COM_SUGESTAO: &str =
-    "erro: o Puxa já está aberto nesta pasta de dados; use `puxa adicionar <URL>` ou feche a outra instância\n";
+const WITHOUT_API: &str =
+    "erro: o Fetchrush já está aberto nesta pasta de dados; feche a outra instância ou espere ela terminar\n";
+const WITH_SUGGESTION: &str =
+    "erro: o Fetchrush já está aberto nesta pasta de dados; use `fetchrush add <URL>` ou feche a outra instância\n";
 
-static SERVIDOR: LazyLock<Servidor> = LazyLock::new(Servidor::na_faixa);
+static SERVER: LazyLock<Server> = LazyLock::new(Server::in_range);
 
-struct Cena {
-    raiz: TempDir,
+struct Scene {
+    root: TempDir,
 }
 
-impl Cena {
-    fn nova() -> Self {
-        let cena = Self { raiz: tempfile::Builder::new().prefix("puxa-").tempdir().unwrap() };
-        fs::create_dir(cena.dados()).unwrap();
-        cena
+impl Scene {
+    fn new() -> Self {
+        let scene = Self { root: tempfile::Builder::new().prefix("fetchrush-").tempdir().unwrap() };
+        fs::create_dir(scene.data()).unwrap();
+        scene
     }
 
-    fn destino(&self) -> PathBuf {
-        self.raiz.path().join("destino")
+    fn destination(&self) -> PathBuf {
+        self.root.path().join("destination")
     }
 
-    fn dados(&self) -> PathBuf {
-        self.raiz.path().join("dados")
+    fn data(&self) -> PathBuf {
+        self.root.path().join("data")
     }
 
-    fn comando(&self, argumentos: &[&str]) -> Command {
-        let mut comando = Command::new(env!("CARGO_BIN_EXE_puxa"));
-        comando.args(argumentos).current_dir(self.raiz.path()).env("PUXA_DIR", self.dados());
-        comando.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        comando
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fetchrush"));
+        command.args(arguments).current_dir(self.root.path()).env("FETCHRUSH_DIR", self.data());
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
     }
 
-    fn iniciar(&self, argumentos: &[&str]) -> Processo {
-        Processo(self.comando(argumentos).spawn().unwrap())
+    fn start(&self, arguments: &[&str]) -> Process {
+        Process(self.command(arguments).spawn().unwrap())
     }
 
     /// Para comandos curtos: a saída cabe no cano.
-    fn puxa(&self, argumentos: &[&str]) -> Output {
-        terminar(self.iniciar(argumentos))
+    fn fetchrush(&self, arguments: &[&str]) -> Output {
+        finish(self.start(arguments))
     }
 
     /// Com um proxy no ambiente, que não pode ficar no caminho até a API em 127.0.0.1.
-    fn puxa_com_proxy(&self, argumentos: &[&str]) -> Output {
-        let mut comando = self.comando(argumentos);
-        comando.env("http_proxy", "http://127.0.0.1:9").env("HTTP_PROXY", "http://127.0.0.1:9");
-        terminar(Processo(comando.spawn().unwrap()))
+    fn fetchrush_with_proxy(&self, arguments: &[&str]) -> Output {
+        let mut command = self.command(arguments);
+        command.env("http_proxy", "http://127.0.0.1:9").env("HTTP_PROXY", "http://127.0.0.1:9");
+        finish(Process(command.spawn().unwrap()))
     }
-    /// Sobe o `puxa servir` numa porta da faixa e só volta com a API no ar.
-    fn servir(&self) -> Processo {
-        // Um por vez: entre escolher a porta e o `servir` abrir, outro teste pegaria a mesma.
-        static VEZ: Mutex<()> = Mutex::new(());
-        let _vez = VEZ.lock().unwrap_or_else(PoisonError::into_inner);
+    /// Sobe o `fetchrush serve` numa porta da faixa e só volta com a API no ar.
+    fn serve(&self) -> Process {
+        // Um por vez: entre escolher a porta e o `serve` abrir, outro teste pegaria a mesma.
+        static TURN: Mutex<()> = Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         // Os testes que rodam ao lado também usam a faixa: quem perde a porta tenta outra.
         for _ in 0..5 {
-            let porta = escutar_na_faixa().local_addr().unwrap().port().to_string();
-            let processo = self.iniciar(&["servir", "--porta", &porta]);
-            let comeco = Instant::now();
-            while comeco.elapsed() < Duration::from_secs(5) {
-                if fs::read_to_string(self.dados().join("api.porta")).is_ok_and(|aberta| aberta == porta) {
-                    return processo;
+            let port = listen_in_range().local_addr().unwrap().port().to_string();
+            let process = self.start(&["serve", "--port", &port]);
+            let began = Instant::now();
+            while began.elapsed() < Duration::from_secs(5) {
+                if fs::read_to_string(self.data().join("api.port")).is_ok_and(|open| open == port) {
+                    return process;
                 }
                 sleep(Duration::from_millis(10));
             }
         }
-        panic!("o puxa servir não abriu a API");
+        panic!("o fetchrush serve não abriu a API");
     }
 
-    fn lista(&self) -> Vec<Value> {
-        let fim = self.puxa(&["lista", "--json"]);
-        assert!(fim.status.success(), "{}", texto(&fim.stderr));
-        serde_json::from_slice(&fim.stdout).unwrap()
+    fn list(&self) -> Vec<Value> {
+        let end = self.fetchrush(&["list", "--json"]);
+        assert!(end.status.success(), "{}", text(&end.stderr));
+        serde_json::from_slice(&end.stdout).unwrap()
     }
 }
 
 /// Morre junto com o teste, passe ele ou não.
-struct Processo(Child);
+struct Process(Child);
 
-impl Drop for Processo {
+impl Drop for Process {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
 
-fn terminar(mut processo: Processo) -> Output {
-    let comeco = Instant::now();
+fn finish(mut process: Process) -> Output {
+    let began = Instant::now();
     let status = loop {
-        if let Some(status) = processo.0.try_wait().unwrap() {
+        if let Some(status) = process.0.try_wait().unwrap() {
             break status;
         }
-        assert!(comeco.elapsed() < PRAZO, "o puxa não terminou no prazo");
+        assert!(began.elapsed() < DEADLINE, "o fetchrush não terminou no prazo");
         sleep(Duration::from_millis(10));
     };
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-    processo.0.stdout.take().unwrap().read_to_end(&mut stdout).unwrap();
-    processo.0.stderr.take().unwrap().read_to_end(&mut stderr).unwrap();
+    process.0.stdout.take().unwrap().read_to_end(&mut stdout).unwrap();
+    process.0.stderr.take().unwrap().read_to_end(&mut stderr).unwrap();
     Output { status, stdout, stderr }
 }
 
-fn texto(bytes: &[u8]) -> String {
+fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-fn esperar_ate(condicao: impl Fn() -> bool) {
-    let comeco = Instant::now();
-    while !condicao() {
-        assert!(comeco.elapsed() < PRAZO, "passou do prazo do teste");
+fn wait_until(condition: impl Fn() -> bool) {
+    let began = Instant::now();
+    while !condition() {
+        assert!(began.elapsed() < DEADLINE, "passou do prazo do teste");
         sleep(Duration::from_millis(10));
     }
 }
 
-fn publicar(caminho: &str, tamanho: usize) -> Vec<u8> {
-    let conteudo = gerar(tamanho as u64 + 3, tamanho);
-    SERVIDOR.publicar(caminho, Modo { conteudo: conteudo.clone(), ..Modo::default() });
-    conteudo.to_vec()
+fn publish(path: &str, size: usize) -> Vec<u8> {
+    let content = generate(size as u64 + 3, size);
+    SERVER.publish(path, Mode { content: content.clone(), ..Mode::default() });
+    content.to_vec()
 }
 
-fn recusado(fim: &Output, codigo: i32, mensagem: &str) {
-    assert_eq!((fim.status.code(), texto(&fim.stderr)), (Some(codigo), mensagem.to_owned()));
-    assert_eq!(texto(&fim.stdout), "");
+fn refused(end: &Output, code: i32, message: &str) {
+    assert_eq!((end.status.code(), text(&end.stderr)), (Some(code), message.to_owned()));
+    assert_eq!(text(&end.stdout), "");
 }
 
 #[test]
-fn criterio_39_adicionar_e_lista_usam_a_api_de_quem_segura_a_pasta() {
-    let cena = Cena::nova();
-    let origem = publicar("/remoto/a.bin", 300 * KIB);
-    publicar("/remoto/b.bin", KIB);
-    let [a, b] = ["a", "b"].map(|nome| SERVIDOR.url(&format!("/remoto/{nome}.bin")));
-    let _servir = cena.servir();
+fn criterion_39_add_and_list_use_the_api_of_the_folder_holder() {
+    let scene = Scene::new();
+    let source = publish("/remote/a.bin", 300 * KIB);
+    publish("/remote/b.bin", KIB);
+    let [a, b] = ["a", "b"].map(|name| SERVER.url(&format!("/remote/{name}.bin")));
+    let _serve = scene.serve();
 
-    let fim = cena.puxa_com_proxy(&["adicionar", &a, &b, "-o", "destino"]);
+    let end = scene.fetchrush_with_proxy(&["add", &a, &b, "-o", "destination"]);
 
-    assert!(fim.status.success(), "{}", texto(&fim.stderr));
-    assert_eq!(texto(&fim.stdout), format!("1  {a}\n2  {b}\n"));
-    esperar_ate(|| cena.lista().iter().all(|download| download["situacao"]["tipo"] == "concluido"));
+    assert!(end.status.success(), "{}", text(&end.stderr));
+    assert_eq!(text(&end.stdout), format!("1  {a}\n2  {b}\n"));
+    wait_until(|| scene.list().iter().all(|download| download["status"]["type"] == "completed"));
     // O `-o` relativo vale a partir da pasta de quem pediu, não da de quem baixa.
-    assert_eq!(sha256(&fs::read(cena.destino().join("a.bin")).unwrap()), sha256(&origem));
-    let humana = texto(&cena.puxa_com_proxy(&["lista"]).stdout);
-    assert!(humana.contains("concluído") && humana.contains("a.bin") && humana.contains("b.bin"), "{humana}");
+    assert_eq!(sha256(&fs::read(scene.destination().join("a.bin")).unwrap()), sha256(&source));
+    let human = text(&scene.fetchrush_with_proxy(&["list"]).stdout);
+    assert!(human.contains("concluído") && human.contains("a.bin") && human.contains("b.bin"), "{human}");
 }
 
 #[test]
-fn criterio_39_o_que_a_outra_instancia_recusa_sai_em_uma_linha_e_nada_entra() {
-    let cena = Cena::nova();
-    let url = SERVIDOR.url("/recusa/a.bin");
-    let _servir = cena.servir();
+fn criterion_39_what_the_other_instance_refuses_prints_one_line_and_nothing_is_added() {
+    let scene = Scene::new();
+    let url = SERVER.url("/refusal/a.bin");
+    let _serve = scene.serve();
 
-    let fim = cena.puxa(&["adicionar", &url, "--fila", "Nenhuma"]);
-    recusado(&fim, 1, "erro: não há fila chamada Nenhuma\n");
-    let fim = cena.puxa(&["adicionar", &url, "ftp://127.0.0.1/a"]);
-    recusado(&fim, 1, "erro: endereço inválido: só http e https\n");
+    let end = scene.fetchrush(&["add", &url, "--queue", "Nenhuma"]);
+    refused(&end, 1, "erro: não há fila chamada Nenhuma\n");
+    let end = scene.fetchrush(&["add", &url, "ftp://127.0.0.1/a"]);
+    refused(&end, 1, "erro: endereço inválido: só http e https\n");
 
-    assert_eq!(cena.lista(), Vec::<Value>::new());
-    let fim = cena.puxa(&["lista"]);
-    assert_eq!(texto(&fim.stdout), "nenhum download\n");
+    assert_eq!(scene.list(), Vec::<Value>::new());
+    let end = scene.fetchrush(&["list"]);
+    assert_eq!(text(&end.stdout), "nenhum download\n");
 }
 
 #[test]
-fn criterio_39_com_a_pasta_ocupada_os_outros_comandos_sugerem_o_adicionar() {
-    let cena = Cena::nova();
-    let url = SERVIDOR.url("/ocupado/a.bin");
-    let _servir = cena.servir();
+fn criterion_39_with_the_folder_busy_the_other_commands_suggest_add() {
+    let scene = Scene::new();
+    let url = SERVER.url("/busy/a.bin");
+    let _serve = scene.serve();
 
-    let comandos: [&[&str]; 3] = [&["baixar", &url, "-o", "destino"], &["remover", "1"], &["servir", "--ate-concluir"]];
-    for comando in comandos {
-        recusado(&cena.puxa(comando), 3, COM_SUGESTAO);
+    let commands: [&[&str]; 3] =
+        [&["download", &url, "-o", "destination"], &["remove", "1"], &["serve", "--until-done"]];
+    for command in commands {
+        refused(&scene.fetchrush(command), 3, WITH_SUGGESTION);
     }
-    assert!(!cena.destino().exists());
+    assert!(!scene.destination().exists());
 }
 
 #[test]
-fn criterio_39_sem_api_do_outro_lado_adicionar_e_lista_saem_com_codigo_3() {
-    let cena = Cena::nova();
-    let conteudo = gerar(9, 4 * 1024 * KIB);
-    SERVIDOR.publicar("/sem-api/lento.bin", Modo { conteudo, taxa: Some(32 * KIB as u64), ..Modo::default() });
-    let url = SERVIDOR.url("/sem-api/lento.bin");
-    // O `baixar` segura a pasta e não abre API.
-    let _baixar = cena.iniciar(&["baixar", &url, "-o", "destino"]);
-    esperar_ate(|| cena.dados().join("diarios/1.json").exists());
+fn criterion_39_without_an_api_on_the_other_side_add_and_list_exit_with_code_3() {
+    let scene = Scene::new();
+    let content = generate(9, 4 * 1024 * KIB);
+    SERVER.publish("/no-api/slow.bin", Mode { content, rate: Some(32 * KIB as u64), ..Mode::default() });
+    let url = SERVER.url("/no-api/slow.bin");
+    // O `download` segura a pasta e não abre API.
+    let _download = scene.start(&["download", &url, "-o", "destination"]);
+    wait_until(|| scene.data().join("journals/1.json").exists());
 
-    recusado(&cena.puxa(&["adicionar", &url]), 3, SEM_API);
-    recusado(&cena.puxa(&["lista"]), 3, SEM_API);
+    refused(&scene.fetchrush(&["add", &url]), 3, WITHOUT_API);
+    refused(&scene.fetchrush(&["list"]), 3, WITHOUT_API);
 
     // Alguém na porta que aceita e não responde: desiste em 2 s.
-    let mudo = escutar_na_faixa();
-    fs::write(cena.dados().join("api.porta"), mudo.local_addr().unwrap().port().to_string()).unwrap();
-    fs::write(cena.dados().join("api.token"), "0".repeat(64)).unwrap();
-    for comando in [&["adicionar", &url][..], &["lista", "--json"]] {
-        let comeco = Instant::now();
+    let mute = listen_in_range();
+    fs::write(scene.data().join("api.port"), mute.local_addr().unwrap().port().to_string()).unwrap();
+    fs::write(scene.data().join("api.token"), "0".repeat(64)).unwrap();
+    for command in [&["add", &url][..], &["list", "--json"]] {
+        let began = Instant::now();
 
-        recusado(&cena.puxa(comando), 3, SEM_API);
+        refused(&scene.fetchrush(command), 3, WITHOUT_API);
 
-        let levou = comeco.elapsed();
-        assert!((Duration::from_secs(2)..Duration::from_secs(5)).contains(&levou), "{comando:?}: {levou:?}");
+        let took = began.elapsed();
+        assert!((Duration::from_secs(2)..Duration::from_secs(5)).contains(&took), "{command:?}: {took:?}");
     }
 }
 
 #[test]
-fn criterio_39_api_que_nao_aceita_o_token_desta_pasta_nao_conta() {
-    let cena = Cena::nova();
-    let _servir = cena.servir();
-    fs::write(cena.dados().join("api.token"), "0".repeat(64)).unwrap();
+fn criterion_39_api_that_rejects_this_folder_token_does_not_count() {
+    let scene = Scene::new();
+    let _serve = scene.serve();
+    fs::write(scene.data().join("api.token"), "0".repeat(64)).unwrap();
 
-    recusado(&cena.puxa(&["lista"]), 3, SEM_API);
+    refused(&scene.fetchrush(&["list"]), 3, WITHOUT_API);
 }
 
 #[test]
-fn sem_porta_no_comando_vale_a_dos_ajustes_e_a_ocupada_so_avisa() {
-    let cena = Cena::nova();
-    let origem = publicar("/ajustes/a.bin", KIB);
-    let url = SERVIDOR.url("/ajustes/a.bin");
-    let ocupada = escutar_na_faixa();
-    let porta = ocupada.local_addr().unwrap().port();
-    let estado = json!({
-        "versao": 1, "proximo_id": 1, "downloads": [], "categorias": [],
-        "filas": [{ "nome": "Principal", "simultaneos": 3, "ligada": true, "agenda": null }],
-        "ajustes": { "porta": porta },
+fn without_a_port_option_the_settings_one_applies_and_a_busy_one_only_warns() {
+    let scene = Scene::new();
+    let source = publish("/settings/a.bin", KIB);
+    let url = SERVER.url("/settings/a.bin");
+    let busy = listen_in_range();
+    let port = busy.local_addr().unwrap().port();
+    let state = json!({
+        "version": 1, "next_id": 1, "downloads": [], "categories": [],
+        "queues": [{ "name": "Principal", "simultaneous": 3, "enabled": true, "schedule": null }],
+        "settings": { "port": port },
     });
-    fs::write(cena.dados().join("estado.json"), estado.to_string()).unwrap();
-    assert!(cena.puxa(&["adicionar", &url, "-o", "destino"]).status.success());
+    fs::write(scene.data().join("state.json"), state.to_string()).unwrap();
+    assert!(scene.fetchrush(&["add", &url, "-o", "destination"]).status.success());
 
-    let fim = cena.puxa(&["servir", "--ate-concluir"]);
+    let end = scene.fetchrush(&["serve", "--until-done"]);
 
-    assert!(fim.status.success(), "{}", texto(&fim.stderr));
-    let aviso = format!("aviso: a porta {porta} não abriu");
-    assert!(texto(&fim.stderr).starts_with(&aviso), "{}", texto(&fim.stderr));
-    assert_eq!(sha256(&fs::read(cena.destino().join("a.bin")).unwrap()), sha256(&origem));
+    assert!(end.status.success(), "{}", text(&end.stderr));
+    let warning = format!("aviso: a porta {port} não abriu");
+    assert!(text(&end.stderr).starts_with(&warning), "{}", text(&end.stderr));
+    assert_eq!(sha256(&fs::read(scene.destination().join("a.bin")).unwrap()), sha256(&source));
 }
 
 #[test]
-fn porta_que_nao_serve_sai_em_uma_linha() {
-    let cena = Cena::nova();
+fn invalid_port_prints_one_line() {
+    let scene = Scene::new();
 
-    let fim = cena.puxa(&["servir", "--porta", "0"]);
+    let end = scene.fetchrush(&["serve", "--port", "0"]);
 
-    recusado(&fim, 2, "erro: '0' não serve em --porta <PORTA>: use de 1 a 65535; veja puxa --help\n");
+    refused(&end, 2, "erro: '0' não serve em --port <PORTA>: use de 1 a 65535; veja fetchrush --help\n");
 }

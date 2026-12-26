@@ -3,10 +3,22 @@ name: ci
 on:
   push:
     branches: [main]
+    # Página e documentação não mudam o que é testado aqui; a página tem o `page.yml`.
+    paths-ignore: [site/**, docs/**, "**.md", NOTICE, qa/site.spec.ts, qa/site-server.ts, qa/page-audit.ts, qa/shelf.test.ts, .github/workflows/page.yml]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Testar também no macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   # A mesma versão do `rust-version` do Cargo.toml.
@@ -15,57 +27,46 @@ env:
   AWS_LC_SYS_PREBUILT_NASM: "1"
 
 jobs:
-  testar:
+  test:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # O minuto de macOS custa dez vezes mais: ele só entra em execução manual.
+        os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install 1.97.1 --profile minimal --component rustfmt,clippy
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - run: cargo test -p puxa-motor --test caos --test propriedades --locked -- --include-ignored
-      - run: cargo test -p puxa-cli --test matar --locked -- --include-ignored
+      - run: cargo test -p fetchrush-engine --test chaos --test properties --locked -- --include-ignored
+      - run: cargo test -p fetchrush-cli --test kill --locked -- --include-ignored
       - run: cargo build --release --locked
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - name: Extensão contra a API de verdade
-        run: node --test extensao/testes/simulado.test.mjs
-      - name: Extensão no Chrome
-        # No Windows o Chrome não recebe o protocolo pelo cano do Node.
-        if: runner.os != 'Windows'
-        run: node extensao/testes/navegador.mjs
-      - uses: actions/upload-artifact@v7
-        with:
-          name: puxa-${{ runner.os }}
-          path: |
-            target/release/puxa${{ runner.os == 'Windows' && '.exe' || '' }}
-            target/release/puxa-app${{ runner.os == 'Windows' && '.exe' || '' }}
-          if-no-files-found: error
-      - name: Imagens que saíram diferentes
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: diferencas-${{ runner.os }}
-          path: |
-            docs/evidencias/design/*.diff.png
-            docs/evidencias/design/*.new.png
-          if-no-files-found: ignore
-
-  pagina:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci
         working-directory: qa
-      - run: npx playwright-core install --with-deps chromium firefox webkit
+      - run: npx playwright install --with-deps chromium
         working-directory: qa
-      - name: Página em Chromium, Firefox e WebKit, de 320 a 1920 px
-        run: node qa/capturar.mjs
+      - name: Extensão contra a API de verdade e no Chromium
+        run: npx playwright test --project extension-api --project extension
+        working-directory: qa
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fetchrush-${{ runner.os }}
+          path: |
+            target/release/fetchrush${{ runner.os == 'Windows' && '.exe' || '' }}
+            target/release/fetchrush-app${{ runner.os == 'Windows' && '.exe' || '' }}
+          if-no-files-found: error
+      - name: Imagens que saíram diferentes
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-differences-${{ runner.os }}
+          path: |
+            docs/evidence/design/*.diff.png
+            docs/evidence/design/*.new.png
+          if-no-files-found: ignore

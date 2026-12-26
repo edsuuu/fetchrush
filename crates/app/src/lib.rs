@@ -1,15 +1,15 @@
-//! Janela do Puxa. `telas` desenha um `Quadro` e devolve `Pedido`s; `ponte` leva os pedidos ao motor.
+//! Janela do Fetchrush. `screens` desenha um `Board` e devolve `Request`s; `bridge` leva os pedidos ao motor.
 
-pub mod componentes;
-pub mod formato;
-pub mod icones;
-pub mod janela;
-pub mod mapa;
-pub mod ponte;
-pub mod ritmo;
-pub mod telas;
-pub mod tema;
+pub mod bridge;
+pub mod components;
+pub mod format;
+pub mod icons;
+pub mod map;
+pub mod pace;
+pub mod screens;
+pub mod theme;
+pub mod window;
 
 #[cfg(test)]
-#[path = "../tests/comum/exemplos.rs"]
-mod exemplos;
+#[path = "../tests/common/samples.rs"]
+mod samples;

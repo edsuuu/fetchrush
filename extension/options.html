@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Fetchrush: opções da extensão</title>
+    <style>
+        :root { color-scheme: dark light; --background: #0e0e0e; --surface: #171717; --border: #6e6e6e; --text: #f2f2f2; --text-2: #a8a8a8; --accent: #ff6a00; }
+        @media (prefers-color-scheme: light) {
+            :root { --background: #fafafa; --surface: #fff; --border: #767676; --text: #141414; --text-2: #5c5c5c; --accent: #b84700; }
+        }
+        body { margin: 0 auto; max-width: 30rem; padding: 24px; background: var(--background); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
+        h1 { font-size: 22px; margin: 0 0 16px; }
+        label { display: block; font-weight: 600; margin-top: 16px; }
+        input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; margin-top: 4px; padding: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 4px; font: 13px ui-monospace, monospace; }
+        input[type="checkbox"] { accent-color: #ff6a00; margin: 0 8px 0 0; }
+        small { display: block; color: var(--text-2); margin-top: 4px; font-weight: 400; }
+        button { margin-top: 24px; padding: 8px 16px; background: #ff6a00; color: #0e0e0e; border: 0; border-radius: 4px; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        output { display: block; margin-top: 16px; overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Fetchrush</h1>
+        <form id="options">
+            <label for="port">Porta</label>
+            <input id="port" type="number" min="1" max="65535" required>
+            <label for="token">Token</label>
+            <input id="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-help">
+            <small id="token-help">É o conteúdo do arquivo <code>api.token</code>, na pasta de dados do Fetchrush.</small>
+            <label><input id="take-over" type="checkbox" aria-describedby="take-over-help">Assumir downloads</label>
+            <small id="take-over-help">O navegador só é cancelado depois que o Fetchrush vê o mesmo arquivo. Na dúvida, o navegador continua.</small>
+            <button type="submit">Salvar e testar a conexão</button>
+        </form>
+        <output id="result" for="port token" role="status"></output>
+        <output id="last-notice"></output>
+    </main>
+    <script type="module" src="options.js"></script>
+</body>
+</html>
