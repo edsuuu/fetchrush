@@ -191,6 +191,23 @@ fn cap_refuses_the_extra_connection_and_the_rate_holds_the_sending() {
 }
 
 #[test]
+fn allowance_holds_each_response_until_the_test_raises_it() {
+    let (allowed, allowance) = tokio::sync::watch::channel(0);
+    SERVER.publish("/allowance", Mode { allowance: Some(allowance), ..file(1000) });
+
+    let held = ask("/allowance", &[]);
+    allowed.send_replace(500);
+    let half = ask("/allowance", &["Range: bytes=500-999"]);
+    allowed.send_replace(1000);
+    let whole = ask("/allowance", &[]);
+
+    assert_eq!(
+        [&held, &half, &whole].map(|reply| (reply.body.len(), reply.closed)),
+        [(0, false), (500, true), (1000, true)]
+    );
+}
+
+#[test]
 fn delay_holds_the_206_and_not_the_refusal() {
     let delay = Duration::from_millis(300);
     let route = SERVER.publish("/delay", Mode { delay, ..file(10) });
@@ -202,6 +219,21 @@ fn delay_holds_the_206_and_not_the_refusal() {
     assert_eq!(measure(), (206, true));
     route.change(|mode| mode.status = Some(429));
     assert_eq!(measure(), (429, false));
+}
+
+#[test]
+fn held_end_stays_out_of_every_response_until_the_mode_changes() {
+    let route = SERVER.publish("/held", Mode { holds_from: Some(300), ..file(1000) });
+
+    let [whole, before, across, after] =
+        [vec![], vec!["Range: bytes=0-299"], vec!["Range: bytes=200-999"], vec!["Range: bytes=300-999"]]
+            .map(|headers| ask("/held", &headers));
+    route.change(|mode| mode.holds_from = None);
+    let released = ask("/held", &["Range: bytes=300-999"]);
+
+    let seen =
+        [&whole, &before, &across, &after, &released].map(|reply| (reply.status, reply.body.len(), reply.closed));
+    assert_eq!(seen, [(200, 300, false), (206, 300, true), (206, 100, false), (206, 0, false), (206, 700, true)]);
 }
 
 #[test]
