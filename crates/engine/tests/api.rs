@@ -278,6 +278,34 @@ async fn criterion_26_when_the_file_is_unreachable_replies_422_and_creates_no_do
     assert_eq!(fixture.scene.files(), Vec::<String>::new());
 }
 
+/// A extensão mostra este texto como veio.
+#[cfg(feature = "tls")]
+#[tokio::test]
+async fn criterion_26_unknown_certificate_is_told_in_portuguese() {
+    LazyLock::force(&SERVER);
+    let (https, _) = fetchrush_faults::Server::https_in_range();
+    let fixture = Fixture::new().await;
+
+    let body = json!({ "url": https.url("/422/secure.bin"), "take_over": true, "size": KIB });
+    let (status, body) = fixture.add(body).await;
+
+    let expected = "a conexão segura foi recusada: o certificado do servidor não é de confiança";
+    assert_eq!((status, reason(&body)), (422, expected));
+    assert_eq!(fixture.downloads(), []);
+}
+
+#[tokio::test]
+async fn unreadable_request_and_taken_port_are_told_in_portuguese() {
+    let fixture = Fixture::new().await;
+    let (_, body) = fixture.add(json!({ "url": "http://127.0.0.1/a", "take_ove": true })).await;
+    assert_eq!(reason(&body), "pedido inválido: o corpo não é o que a API espera");
+
+    let other = Scene::new();
+    let service = Arc::new(Service::open(&other.root.path().join("data"), timings()).unwrap());
+    let error = Api::open(service, fixture.api.port()).await.err().unwrap();
+    assert_eq!(error.to_string(), "outro programa já usa essa porta");
+}
+
 #[tokio::test]
 async fn criterion_26_server_that_misses_the_deadline_gives_422() {
     let fixture = Fixture::with(Timings { take_over_probe: Duration::from_millis(300), ..timings() }).await;
