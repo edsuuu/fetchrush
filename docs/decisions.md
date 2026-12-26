@@ -415,6 +415,11 @@ O que ficou decidido:
 | Abaixo de 640 px de lista a barra ocupa um terço | Com metade, sobravam sete letras do nome |
 | `remove` ganhou `DELETE /v1/downloads/<id>` na API | A causa era essa: quem segura a trava é a janela, e a API dela não tinha como remover. Vale no lugar da decisão da revisão do plano |
 | Motivo da rede traduzido na hora de mostrar, em `readable_reason` | O estado guarda o texto técnico, que é o que ajuda a achar o defeito. Texto que a tabela não conhece vira "falha na conexão", nunca inglês na tela |
+| A API também traduz, num ponto só: a saída de todo pedido recusado (`Context::respond`) | A extensão mostra o texto como veio, e o certificado recusado chegava como "invalid peer certificate: UnknownIssuer" |
+| Motivo de disco entrou na tabela, e corpo que a API não lê ou porta que não abre têm frase própria | Eram os outros caminhos da API com texto do sistema ou da biblioteca. Quem escreve um cliente perde o detalhe do JSON inválido: os campos estão em `architecture.md` |
+| "A pasta não está acessível" não cita mais o erro do sistema | A frase já diz o que fazer, e o erro vinha em inglês no meio dela |
+| A régua pede um quadro na virada do minuto, em segundo inteiro | Sem isso o horário congelava com a janela parada. O atraso é de menos de 1 s, e a janela parada desenha uma vez por minuto |
+| Trecho com menos de 4 px vira um traço de 2 px na barra | Os dois cortes cobriam o trecho inteiro, e o recém-dividido sumia. Nessa largura não dá para ver quanto dele chegou: o detalhe mostra |
 | A página mostra a lista de exemplo, e não mais a foto da janela real | No GitHub a janela real sai em 1024 px, sem densidade dobrada. Ela fica em `docs/evidence/design/window-*.png`, como prova |
 | Imagens e vídeo refeitos no GitHub, pela opção `images` do `ci` | Neste Mac, tela e gravação não rodam |
 | O tema de fábrica continua escuro | A ficha diz claro. Mudar troca a cara do programa para quem já usa: é decisão do dono |
