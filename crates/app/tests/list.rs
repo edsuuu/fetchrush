@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use common::{Window, board, busy, change, lines, listening, many, open, requests, selected, session};
 use eframe::egui::accesskit::{Action, Role};
-use eframe::egui::{Event, Key, Modifiers};
+use eframe::egui::{Event, Key, Modifiers, Pos2, Rect};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use fetchrush_app::bridge::{Board, List, Request};
 use fetchrush_engine::domain::state::{Status, Theme};
@@ -223,6 +223,37 @@ fn five_thousand_items_draw_only_the_visible_rows() {
     assert!(names.last().unwrap().0.starts_with("gravacao-de-campo-04999"), "{names:?}");
     assert_eq!(selected(&window), ["gravacao-de-campo-04999.flac"]);
     assert!(focused(&window).starts_with("gravacao-de-campo-04999"));
+}
+
+/// A lista encurta com a rolagem no fim: no quadro seguinte o egui ainda entrega a rolagem antiga.
+#[test]
+fn list_that_shrinks_while_scrolled_to_the_end_keeps_rows_in_sight() {
+    let at_the_end = |items, size| {
+        let mut window = open(board(items, Theme::Dark), size, 1.0);
+        key(&mut window, Key::End);
+        window
+    };
+    let rows_in_sight = |window: &Window, size: [f32; 2]| {
+        let screen = Rect::from_min_size(Pos2::ZERO, size.into());
+        window.get_all_by_role(Role::Row).filter(|row| screen.contains(row.rect().center())).count()
+    };
+    for (items, size, filter, expected) in [
+        (session(), SIZE, "Com erro, 1", 1..=1),
+        (session(), [760.0, 560.0], "Música, 1", 1..=1),
+        (many(5_000), SIZE, "Pausados, 417", 5..=20),
+    ] {
+        let mut window = at_the_end(items, size);
+        window.get_by_label(filter).click();
+        window.run();
+        let rows = rows_in_sight(&window, size);
+        assert!(expected.contains(&rows), "{filter}: {rows} linhas à vista");
+    }
+
+    // Remover quase tudo encurta do mesmo jeito.
+    let mut window = at_the_end(many(5_000), SIZE);
+    change(&mut window, |listing| listing.state.downloads.truncate(2));
+    window.run();
+    assert_eq!(rows_in_sight(&window, SIZE), 2);
 }
 
 #[test]
