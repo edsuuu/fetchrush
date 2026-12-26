@@ -14,8 +14,8 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use fetchrush_app::bridge::{ApiStatus, Board, List, Listing, Request};
 use fetchrush_app::pace::Pace;
 use fetchrush_app::screens::Screen;
-use fetchrush_engine::Span;
 use fetchrush_engine::domain::state::{Download, Settings, State, Status, Theme, Warning};
+use fetchrush_engine::{NaiveDate, Span};
 use samples::download;
 
 pub const MIB: u64 = 1 << 20;
@@ -40,7 +40,8 @@ pub fn board(items: Vec<Item>, theme: Theme) -> Board {
     // Sem movimento, a imagem é a mesma a cada execução.
     let settings = Settings { theme, reduce_motion: true, ..Settings::default() };
     let state = State { downloads, settings, ..State::default() };
-    Board { list: List::Open(Arc::new(Listing { state, paces })), revision: 1, ..Board::default() }
+    let now = NaiveDate::from_ymd_opt(2026, 12, 22).unwrap().and_hms_opt(21, 40, 0).unwrap();
+    Board { list: List::Open(Arc::new(Listing { state, paces })), revision: 1, now, ..Board::default() }
 }
 
 pub fn open(board: Board, size: [f32; 2], scale: f32) -> Window {

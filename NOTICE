@@ -5,14 +5,10 @@ Licenciado sob a Apache License, Versão 2.0 (arquivo LICENSE).
 
 Este produto inclui componentes de terceiros, que mantêm as próprias licenças:
 
-- Big Shoulders Display (fonte), SIL Open Font License 1.1.
-  assets/fonts/OFL-big-shoulders-display.txt
 - IBM Plex Sans (fonte), SIL Open Font License 1.1.
   assets/fonts/OFL-ibm-plex-sans.txt
-- IBM Plex Mono (fonte), SIL Open Font License 1.1.
-  assets/fonts/OFL-ibm-plex-mono.txt
-- Kanit (fonte da página), SIL Open Font License 1.1.
-  site/fonts/OFL-kanit.txt
+- Kanit (fonte da página e do aplicativo), SIL Open Font License 1.1.
+  site/fonts/OFL-kanit.txt e assets/fonts/OFL-kanit.txt
 - Phosphor Icons, licença MIT.
   assets/icons/LICENSE-phosphor.txt
 

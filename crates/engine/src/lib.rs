@@ -14,7 +14,7 @@ mod writer;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-pub use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+pub use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 pub use domain::segments::Span;
 pub use domain::state::{Category, Error, Timings, Warning, readable_reason};
 pub use download::{CONNECTIONS, Completed, Control, Request, Snapshot, download};

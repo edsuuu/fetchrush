@@ -13,7 +13,7 @@ use tokio::runtime::Runtime;
 
 use fetchrush_engine::api::{self, Api};
 use fetchrush_engine::domain::state::{Queue, Settings, State};
-use fetchrush_engine::{Category, Error, NewDownload, Service, Timings, Url, address_refused};
+use fetchrush_engine::{Category, Error, Local, NaiveDateTime, NewDownload, Service, Timings, Url, address_refused};
 
 use crate::pace::{Meter, Pace};
 
@@ -65,6 +65,8 @@ pub struct Board {
     /// pedido não cria download. Vazio enquanto não chega.
     pub reply: Option<Result<u64, String>>,
     pub api: ApiStatus,
+    /// Do computador, para a régua da agenda.
+    pub now: NaiveDateTime,
     /// Um comando ou uma gravação que não deu certo.
     pub complaint: Option<String>,
 }
@@ -150,7 +152,7 @@ impl Bridge {
     }
 
     pub fn board(&self) -> Board {
-        lock(&self.board).clone()
+        Board { now: Local::now().naive_local(), ..lock(&self.board).clone() }
     }
 
     pub fn ask(&self, request: Request) {

@@ -352,17 +352,21 @@ fn pasting_an_address_opens_the_form_and_other_text_explains() {
 }
 
 #[test]
-fn column_click_sorts_and_the_filter_leaves_no_hidden_selection() {
+fn choosing_an_order_sorts_and_the_filter_leaves_no_hidden_selection() {
     let mut window = open_session();
     let first = |window: &Window| lines(window)[0].0.split(',').next().unwrap().to_owned();
-    let click = |window: &mut Window| {
-        window.get_by_role_and_label(Role::ColumnHeader, "Nome").click();
+    let order = |window: &mut Window, choice: &str| {
+        window.get_by_label_contains("Ordem: ").click();
+        window.run();
+        window.get_by_label(choice).click();
         window.run();
         first(window)
     };
-    assert_eq!(click(&mut window), "acervo-de-mapas-1970.zip");
-    assert_eq!(click(&mut window), "ubuntu-26.04-desktop-arm64.iso");
-    assert_eq!(click(&mut window), "ubuntu-26.04-desktop-arm64.iso");
+    assert_eq!(order(&mut window, "Nome"), "acervo-de-mapas-1970.zip");
+    window.get_by_label("Ordem: nome");
+    assert_eq!(order(&mut window, "Nome, crescente"), "ubuntu-26.04-desktop-arm64.iso");
+    assert_eq!(order(&mut window, "Tamanho"), "acervo-de-mapas-1970.zip");
+    assert_eq!(order(&mut window, "Chegada"), "ubuntu-26.04-desktop-arm64.iso");
 
     window.get_by_label_contains("Pausados").click();
     window.run();
@@ -370,6 +374,41 @@ fn column_click_sorts_and_the_filter_leaves_no_hidden_selection() {
     assert!(selected(&window).is_empty());
     key(&mut window, Key::Delete);
     assert!(window.query_by_label("Cancelar").is_none(), "nada selecionado, nada a remover");
+}
+
+/// A aba, o estado e a fila se somam. Trocar de aba solta os outros dois.
+#[test]
+fn tab_status_and_queue_filter_together() {
+    let mut window = open_session();
+    let click = |window: &mut Window, name: &str| {
+        window.get_by_label(name).click();
+        window.run();
+        lines(window).len()
+    };
+    assert_eq!(click(&mut window, "Compactados, 3"), 3);
+    assert_eq!(click(&mut window, "Ativos, 2"), 2);
+    assert_eq!(click(&mut window, "Principal, 12"), 2);
+    assert_eq!(click(&mut window, "Ativos, 2"), 3, "o segundo clique solta o estado");
+    assert_eq!(click(&mut window, "Vídeos, 2"), 2);
+    assert_eq!(click(&mut window, "Pausados, 0"), 0);
+    window.get_by_label("Mostrar todos").click();
+    window.run();
+    assert!(lines(&window).len() > 5);
+}
+
+/// Critério 21: o detalhe abre e fecha dentro da faixa sem o mouse, e continua inteiro na vista.
+#[test]
+fn lane_opens_in_place_and_esc_closes_it() {
+    let mut window = open(board(session(), Theme::Light), [760.0, 480.0], 1.0);
+    for _ in 0..5 {
+        key(&mut window, Key::ArrowDown);
+    }
+    assert_eq!(selected(&window), ["debian-13.2.0-amd64-netinst.iso"]);
+    let (retry, footer) = (window.get_by_label("Conexões").rect(), 480.0 - 52.0);
+    assert!(retry.bottom() <= footer, "o detalhe ficou fora da vista: {retry:?}");
+    key(&mut window, Key::Escape);
+    assert!(selected(&window).is_empty());
+    assert!(window.query_by_label("Conexões").is_none());
 }
 
 /// O `egui_kittest` não acusa uma área clicável desenhada à mão que esqueceu o nome.

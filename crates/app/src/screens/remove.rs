@@ -35,7 +35,7 @@ pub fn draw(
             (_, 0) => "O download para e não dá para retomar depois.",
             _ => "Os downloads pela metade param e não dá para retomar depois. Os concluídos continuam na pasta.",
         };
-        ui.label(RichText::new(explanation).color(tokens.text_2));
+        ui.label(RichText::new(explanation).color(tokens.soft_text));
         if half_done > 0 {
             ui.add_space(12.0);
             let downloaded =

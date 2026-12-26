@@ -151,7 +151,8 @@ impl Queues {
                 false => (icons::PAUSED, format!("{} (parada)", queue.name)),
             };
             let chosen = self.current.as_ref() == Some(&queue.name);
-            let data = Tab { icon, color: tokens.text_2, text: &text, count, chosen, icon_only: false };
+            let width = Some(ui.available_width());
+            let data = Tab { icon: Some(icon), text: &text, count, chosen, width };
             if tab(ui, tokens, &data).clicked() {
                 *self = Self::from(queue);
             }

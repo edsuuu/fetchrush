@@ -10,21 +10,20 @@ use crate::icons;
 use crate::theme::{self, Tokens};
 
 /// Margens, título, respiro, recado e botões: o que sobra da janela é do corpo, que rola.
-const OUTSIDE_BODY: f32 = 216.0;
+const OUTSIDE_BODY: f32 = 228.0;
 /// Coluna da lista nos diálogos de filas e de categorias.
 const LIST_WIDTH: f32 = 208.0;
 
 /// Devolve o que o conteúdo devolveu e se a pessoa apertou Esc ou clicou fora.
 pub fn open<T>(ui: &Ui, tokens: &Tokens, title: &str, width: f32, content: impl FnOnce(&mut Ui) -> T) -> (T, bool) {
-    let frame_style = Frame::new()
-        .fill(tokens.surface)
-        .stroke((1.0, tokens.control_border))
-        .corner_radius(theme::RADIUS)
-        .inner_margin(24);
+    let frame_style =
+        Frame::new().fill(tokens.background).stroke((2.0, tokens.text)).corner_radius(theme::RADIUS).inner_margin(24);
     let window =
         Modal::new(Id::unique("dialog")).backdrop_color(theme::BACKDROP).frame(frame_style).show(ui.ctx(), |ui| {
             ui.set_width(width.min(ui.ctx().content_rect().width() - 64.0));
-            ui.spacing_mut().item_spacing = Vec2::new(8.0, 0.0);
+            ui.spacing_mut().item_spacing = Vec2::new(12.0, 0.0);
+            // O anel de foco sai 5 px para fora do campo, e o corpo que rola o cortaria.
+            ui.visuals_mut().clip_rect_margin = 5.0;
             // O papel de diálogo é do egui, no nó de fora; faltam o nome e o aviso de que o resto espera.
             let outside = ui.stack().iter().find(|layer| layer.kind() == Some(UiKind::Modal));
             if let Some(outside) = outside.map(|layer| layer.unique_id) {
@@ -33,7 +32,7 @@ pub fn open<T>(ui: &Ui, tokens: &Tokens, title: &str, width: f32, content: impl 
                     node.set_modal();
                 });
             }
-            ui.label(RichText::new(title.to_uppercase()).font(theme::title()).color(tokens.text));
+            ui.label(RichText::new(title).font(theme::title()).color(tokens.text));
             ui.add_space(16.0);
             content(ui)
         });
@@ -99,12 +98,12 @@ pub fn in_two_columns<T>(
         let width = ui.available_width();
         let right = ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
             ui.set_width(width);
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = 12.0;
             form(ui, state);
         });
         let x = left.response.rect.right() + 16.0;
         let until = left.response.rect.bottom().max(right.response.rect.bottom());
-        ui.painter().vline(x, left.response.rect.top()..=until, (1.0, tokens.border));
+        ui.painter().vline(x, left.response.rect.top()..=until, (2.0, tokens.line));
     });
 }
 
@@ -115,17 +114,17 @@ pub fn label(ui: &mut Ui, tokens: &Tokens, text: &str) {
 
 /// Texto de apoio, com quebra de linha.
 pub fn note(ui: &mut Ui, tokens: &Tokens, text: &str) {
-    ui.add(eframe::egui::Label::new(RichText::new(text).font(theme::caption()).color(tokens.text_2)).wrap());
+    ui.add(eframe::egui::Label::new(RichText::new(text).font(theme::caption()).color(tokens.soft_text)).wrap());
 }
 
 /// O que deu certo ou errado no último pedido, anunciado para quem não está olhando.
 pub fn result(ui: &mut Ui, tokens: &Tokens, result: &Result<String, String>) {
-    let (icon, color, text) = match result {
-        Ok(text) => (icons::COMPLETED, tokens.ok, text),
-        Err(text) => (icons::ERROR, tokens.error, text),
+    let (icon, text) = match result {
+        Ok(text) => (icons::COMPLETED, text),
+        Err(text) => (icons::ERROR, text),
     };
     ui.add_space(12.0);
-    let response = ui.scope(|ui| components::message(ui, icon, color, text)).response;
+    let response = ui.scope(|ui| components::message(ui, tokens, icon, text)).response;
     if result.is_ok() {
         response.widget_info(|| WidgetInfo::labeled(Role::Status, true, text));
     } else {

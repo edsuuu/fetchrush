@@ -89,13 +89,13 @@ fn add_split_pause_drop_resume_and_complete() {
             // Por cima de tudo, inclusive do escurecido dos diálogos.
             let tokens = theme::tokens(Theme::Dark);
             let painter = ui.ctx().layer_painter(LayerId::new(Order::Debug, Id::unique("video-caption")));
-            painter.rect_filled(span, 0.0, tokens.surface);
+            painter.rect_filled(span, 0.0, tokens.background);
             let text = format!("{}  ·  {:.1} s", caption.get(), began.elapsed().as_secs_f32());
             let left = span.left_center() + eframe::egui::vec2(16.0, 0.0);
             painter.text(left, Align2::LEFT_CENTER, text, theme::emphasis(), tokens.text);
             let note = "Interface real do Fetchrush, renderizada fora da tela";
             let right = span.right_center() - eframe::egui::vec2(16.0, 0.0);
-            painter.text(right, Align2::RIGHT_CENTER, note, theme::caption(), tokens.text_2);
+            painter.text(right, Align2::RIGHT_CENTER, note, theme::caption(), tokens.soft_text);
         },
         None,
     );

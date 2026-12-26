@@ -50,10 +50,25 @@ fn select(window: &mut Window, name: &str) {
     window.run();
 }
 
+/// Uma fila com horário e um download esperando por ela.
+fn add_night_queue(window: &mut Window) {
+    change(window, |listing| {
+        let hour = |text| NaiveTime::parse_from_str(text, "%H:%M").unwrap();
+        let schedule = Schedule { start: hour("03:00"), stop: Some(hour("06:00")), day: None };
+        let name = "Madrugada".to_owned();
+        listing.state.downloads[4].queue = Some(name.clone());
+        listing.state.queues.push(Queue { name, simultaneous: 2, enabled: false, schedule: Some(schedule) });
+    });
+    window.run();
+}
+
 #[test]
 fn list_with_every_status() {
     let mut results = SnapshotResults::new();
-    capture(&mut results, "list", &session(), &SIZES, |window| window.state_mut().board.api = listening());
+    capture(&mut results, "list", &session(), &SIZES, |window| {
+        window.state_mut().board.api = listening();
+        add_night_queue(window);
+    });
 }
 
 #[test]
@@ -84,11 +99,11 @@ fn detail_of_every_status() {
 fn waiting_for_the_network_tells_the_reason_and_allows_trying_now() {
     let mut results = SnapshotResults::new();
     let mut idle = with_segments(download(1, "debian-13.iso", Status::Queued), 900 * MIB, &[0.0, 0.5], &[0.4, 0.2]);
-    idle.failure = Some("não foi possível falar com o servidor: Connection refused".to_owned());
+    idle.failure = Some("não foi possível falar com o servidor: Connection refused (os error 61)".to_owned());
     capture(&mut results, "detail-waiting-for-network", &[(idle, None)], &SIZES[1..2], |window| {
         select(window, "debian-13");
         window.get_by_label("Tentar agora");
-        window.get_by_label("Não foi possível falar com o servidor: Connection refused.");
+        window.get_by_label("Não foi possível falar com o servidor: o servidor recusou a conexão.");
         assert!(window.query_by_label_contains("tenta de novo sozinho").is_some());
     });
 }
@@ -106,7 +121,7 @@ fn name_of_200_characters_with_real_spelling() {
     let end = "-parte-07-de-12.tar.zst";
     let began: String = "gravacoes-de-campo-mata-atlantica-".repeat(6).chars().take(200 - end.len()).collect();
     let long = format!("{began}{end}");
-    let reason = "não foi possível falar com o servidor: a conexão foi fechada antes do fim".to_owned();
+    let reason = "não foi possível falar com o servidor: connection closed before message completed".to_owned();
     let with_error = download(13, &long, Status::Error { reason });
     items.push((with_segments(with_error, 900 * MIB, &[0.0, 0.25, 0.5, 0.75], &[0.4, 0.2, 0.0, 0.1]), None));
     items.push((download(14, "записи-птиц-весна.flac", Status::Paused), None));
@@ -159,18 +174,11 @@ fn remove_half_done() {
 fn queues_and_schedule() {
     let mut results = SnapshotResults::new();
     capture(&mut results, "queues", &session(), &SIZES[..2], |window| {
-        change(window, |listing| {
-            let hour = |text| NaiveTime::parse_from_str(text, "%H:%M").unwrap();
-            let schedule = Schedule { start: hour("03:00"), stop: Some(hour("06:00")), day: None };
-            let queue =
-                Queue { name: "Madrugada".to_owned(), simultaneous: 2, enabled: false, schedule: Some(schedule) };
-            listing.state.queues.push(queue);
-        });
-        window.run();
+        add_night_queue(window);
         window.get_by_label("Filas e agenda").click();
         window.run();
         // A lateral tem a mesma aba; a do diálogo vem depois.
-        window.get_all_by_label("Madrugada (parada), 0").last().unwrap().click();
+        window.get_all_by_label("Madrugada (parada), 1").last().unwrap().click();
     });
 }
 
