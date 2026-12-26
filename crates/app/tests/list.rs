@@ -192,7 +192,8 @@ fn stalled_download_says_connecting_and_keeps_the_progress_in_sight() {
 /// Sem download andando, ninguém mais pede quadro: a régua pede o da virada do minuto, e só ele.
 #[test]
 fn idle_window_asks_for_one_frame_at_the_turn_of_the_minute() {
-    let mut board = board(Vec::new(), Theme::Dark);
+    let completed = session().swap_remove(8);
+    let mut board = board(vec![completed], Theme::Dark);
     board.now = board.now.with_second(50).unwrap();
     let window = open(board, SIZE, 1.0);
     window.get_by_label("Agora, 21:40");
