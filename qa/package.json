@@ -4,8 +4,7 @@
   "type": "module",
   "description": "Testes da página e da extensão no Playwright",
   "scripts": {
-    "test": "playwright test",
-    "record": "playwright test --project=chromium"
+    "test": "playwright test"
   },
   "dependencies": {
     "@playwright/test": "1.66.1"

@@ -19,7 +19,7 @@ cargo test -p fetchrush-cli --test kill -- --include-ignored                    
 node --test qa/shelf.test.ts                                                            # tempos da prateleira, sem navegador
 ```
 
-Quem muda `site/` refaz as imagens com `npm run record`, dentro de `qa/`.
+Quem muda `site/` troca as fotos `docs/evidence/design/site-*.png` pelas do artefato `page-photos`, que o workflow `page` guarda a cada execução.
 
 As ferramentas do projeto são tarefas do `cargo xtask`: `rules` tira cada regra contra arquivo corrompido e confere que um teste falha, `measure` refaz a medida de 1 e 8 conexões e `capture` refaz os prints da janela (só no macOS). O vídeo sai de um teste, e a capa é um quadro dele:
 
