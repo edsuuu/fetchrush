@@ -15,7 +15,7 @@ const FINISHED = {
     one: ['concluído com 1 conexão', '32,51 s'],
     drop: ['concluído, trecho retomado', '100%'],
     change: ['concluído com o arquivo novo', '100%'],
-    short: ['com erro: o arquivo veio menor', '74%'],
+    short: ['com erro: veio incompleto', '74%'],
 };
 const VIEWPORTS = [
     { width: 320, height: 568 }, { width: 375, height: 667 }, { width: 768, height: 1024 },
@@ -193,7 +193,7 @@ for (const width of [375, 1440]) {
         test('servidor que entrega menos: para com erro', async ({ page, browserName }) => {
             const visit = await new Visit(page).open();
             await visit.link('short').click();
-            await expect(visit.download.locator('.state')).toHaveText('com erro: o arquivo veio menor');
+            await expect(visit.download.locator('.state')).toHaveText('com erro: veio incompleto');
             if (browserName === 'chromium') await visit.photo(`shelf-${width}-error`);
         });
 

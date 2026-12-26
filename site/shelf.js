@@ -105,7 +105,7 @@ class Download {
             resuming: `trecho ${dropped + 1} retomando`,
             restarted: 'recomeçou: o arquivo mudou',
             completed: this.finished,
-            error: 'com erro: o arquivo veio menor',
+            error: 'com erro: veio incompleto',
         }[status];
         this.markLinks(status);
         if (this.element.matches(':last-child')) {
