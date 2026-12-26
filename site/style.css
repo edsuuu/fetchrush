@@ -40,15 +40,17 @@ body { margin: 0; background: var(--background); color: var(--text); font: var(-
 main { padding: clamp(20px, 3vw, 44px) var(--margin) calc(var(--shelf-height) + 72px); }
 main > :is(p, h1, h2, ul), section > :is(p, h2) { max-width: 62ch; }
 
-h1, h2 { font: italic 800 1.1em/1.25 var(--title-font); margin: 0; text-wrap: balance; }
+h1, h2 { font: italic 800 max(1.1em, 1.5rem)/1.25 var(--title-font); margin: 0; text-wrap: balance; }
 h2 { margin-top: 3em; }
 p { margin: .8em 0 0; text-wrap: pretty; }
-.brand { display: flex; align-items: center; gap: 12px; font: italic 800 1.1em/1 var(--title-font); margin: 0 0 1em; }
+.brand { display: flex; align-items: center; gap: 12px; font: italic 800 max(1.1em, 1.5rem)/1 var(--title-font); margin: 0 0 1em; }
 .brand img { width: 1.4em; height: 1.4em; }
+/* No escuro o quadrado do símbolo some no fundo: a seta é que se alinha ao texto. */
+@media (prefers-color-scheme: dark) { .brand img { margin-left: -.15em; } }
 .time { font: italic 700 1.4em/.9 var(--title-font); white-space: nowrap; }
 .soft { color: var(--soft-text); }
-code, pre { font-family: var(--code-font); font-size: .9em; }
-code { overflow-wrap: anywhere; }
+code, pre { font-family: var(--code-font); font-size: max(1.25rem, .9em); }
+pre code { font-size: inherit; }
 
 a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: .18em; }
 a:hover { text-decoration-thickness: 4px; }
@@ -59,35 +61,34 @@ p a:focus-visible { outline-offset: calc(4px - var(--reach)); }
     background: var(--highlight); color: var(--on-highlight); }
 .skip-link:focus { top: 8px; }
 
-/* Link de download: o produto. A linha tem altura para dois deles não se tocarem. */
-.lead { line-height: max(1.55em, 44px + .1em); }
+/* Link de download: o produto. A linha tem altura para dois deles não se tocarem, e a letra acompanha no celular. */
+.lead { font-size: max(1em, 1.5rem); line-height: max(1.55em, 44px + .1em); }
 a[data-case] { font-weight: 700; text-decoration-thickness: 4px; }
 a[data-case]:hover, a[data-case]:is([data-status="connecting"], [data-status="downloading"], [data-status="fallen"],
     [data-status="resuming"], [data-status="restarted"]) { background: var(--highlight) content-box; color: var(--on-highlight);
     text-decoration-color: transparent; }
 a[data-case]:active { text-decoration-color: currentcolor; }
-a[data-case][data-status="completed"]::after, .item[data-status="completed"] .state::before { content: "";
-    display: inline-block; width: .32em; height: .62em; margin: 0 .2em .1em .4em; border: solid currentcolor;
-    border-width: 0 .14em .14em 0; rotate: 40deg; }
-.item[data-status="completed"] .state::before { margin: 0 .6em .1em .1em; }
+/* O espaço que não quebra segura o sinal na linha da última palavra. */
+a[data-case][data-status="completed"]::after { content: "\A0✓" / ""; }
+.item[data-status="completed"] .state::before { content: "✓\A0" / ""; }
 
 /* Imagens e vídeo saem da coluna e tomam a largura toda. */
 figure { margin: 1.6em 0 0; }
 figure a, figure picture { display: block; }
 img, video { display: block; width: 100%; height: auto; }
-figcaption { color: var(--soft-text); font-size: max(1.125rem, .8em); margin-top: .6em; max-width: 78ch; }
+figcaption { color: var(--soft-text); font-size: max(1.25rem, .8em); margin-top: .6em; max-width: 78ch; }
 .screens { display: grid; gap: 0 var(--margin); }
 @media (min-width: 900px) { .screens { grid-template-columns: 1fr 1fr; } }
 
 /* Comandos */
-pre { margin: 1em 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; padding: 16px 20px;
+pre { margin: 1em 0 0; white-space: pre-wrap; line-height: 1.6; padding: 16px 20px;
     background: var(--highlight); color: var(--on-highlight); }
 .command { display: block; margin-top: 2px; padding: 16px 20px; background: var(--highlight); color: var(--on-highlight); }
 
 /* Prateleira */
 .shelf { position: fixed; inset: auto 0 0; z-index: 1; height: var(--shelf-height); display: flex; align-items: center;
     gap: 32px; padding-inline: var(--margin); background: var(--background); border-top: 3px solid var(--line);
-    font-size: 1.125rem; line-height: 28px; }
+    font-size: 1.25rem; line-height: 28px; }
 .items { flex: 1; min-width: 0; display: flex; gap: 32px; }
 .item { flex: 1; min-width: 0; display: grid; grid-template: "name state clock" 26px "bar bar clock" 24px / auto minmax(0, 1fr) auto;
     gap: 4px 16px; align-items: center; }
@@ -118,21 +119,21 @@ pre { margin: 1em 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-heig
 
 /* Cabem dois downloads lado a lado: dá para comparar oito conexões com uma. O nome é o mesmo nos dois e sai. */
 @media (min-width: 1400px) {
-    .shelf { font-size: 1.25rem; }
     .items > .item:not(:last-child) { display: grid; }
     .items > .item:not(:only-child) .name { display: none; }
     .items > .item:not(:only-child) .state { grid-column-start: name; }
 }
 @media (max-width: 999px) {
-    :root { --shelf-height: 124px; }
-    .item { grid-template: "name clock" 28px "state state" 24px "bar bar" 44px / minmax(0, 1fr) auto; gap: 3px 12px; }
-    .shelf:has(.button:not([hidden])) .bar { margin-right: calc(10rem + 12px); }
-    .shelf .button { position: absolute; right: var(--margin); bottom: 8px; width: 10rem; padding: 0; font-size: 1rem; }
+    :root { --shelf-height: 128px; }
+    .shelf { align-items: end; padding-bottom: 8px; }
+    .item { grid-template: "name clock" 28px "state state" 28px "bar bar" 44px / minmax(0, 1fr) auto; gap: 3px 12px; }
+    .shelf:has(.button:not([hidden])) .bar { margin-right: calc(10.5rem + 12px); }
+    .shelf .button { position: absolute; right: var(--margin); bottom: 8px; width: 10.5rem; padding: 0; }
 }
 @media (max-width: 599px) {
-    .shelf { font-size: 1rem; }
     .bar { grid-template: 1fr 1fr / repeat(4, 1fr); }
 }
+@media (max-width: 359px) { .shelf { font-size: 1.125rem; } }
 
 @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }

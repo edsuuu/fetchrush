@@ -103,7 +103,7 @@ class Download {
             downloading: `baixando em ${count} ${count === 1 ? 'trecho' : 'trechos'}`,
             fallen: `trecho ${dropped + 1} caiu`,
             resuming: `trecho ${dropped + 1} retomando`,
-            restarted: 'recomeçou: o arquivo mudou',
+            restarted: 'recomeçou: arquivo mudou',
             completed: this.finished,
             error: 'com erro: veio incompleto',
         }[status];
@@ -156,8 +156,8 @@ async function start() {
     const cases = {
         eight: { trace, seconds: measured.seconds_8_connections, finished: 'concluído com 8 conexões' },
         one: { trace: single, seconds: measured.seconds_1_connection, finished: 'concluído com 1 conexão' },
-        drop: { trace, drops: [1500], finished: 'concluído, trecho retomado' },
-        change: { trace, changedAt: 2000, finished: 'concluído com o arquivo novo' },
+        drop: { trace, drops: [1500], finished: 'concluído após a queda' },
+        change: { trace, changedAt: 2000, finished: 'concluído, arquivo novo' },
         short: { trace, failsAt: 3000 },
     };
     const items = document.querySelector('[data-items]');

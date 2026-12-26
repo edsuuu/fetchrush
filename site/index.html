@@ -18,7 +18,7 @@
 <main id="content">
     <p class="brand"><img src="images/symbol.svg" alt="" width="40" height="40">Fetchrush</p>
     <h1>Baixa em trechos e retoma o que caiu</h1>
-    <p>Gerenciador de downloads em Rust, com janela e linha de comando. Corta o arquivo em pedaços, baixa todos ao mesmo tempo e continua de onde parou.</p>
+    <p>Gerenciador de downloads em Rust, com janela e linha de comando.</p>
     <p class="lead">Clique para baixar <a href="data/trace.json" data-case="eight">um arquivo de 32 MiB com oito conexões</a> ou <a href="data/measurements.json" data-case="one">o mesmo arquivo com uma conexão só</a>. No meio do caminho, <a href="data/trace.json" data-case="drop">derrube a rede</a>. Depois <a href="data/trace.json" data-case="change">troque o arquivo no servidor</a> e veja o download recomeçar em vez de misturar os trechos.</p>
     <p class="soft">Os downloads aparecem na prateleira aqui embaixo. Nenhum arquivo é pedido à rede nem salvo no seu computador: ela repete uma medida gravada.</p>
 
@@ -115,12 +115,13 @@ cargo run --release -p fetchrush-faults -- \
   --size 64 --rate 1024
 # em outro
 cargo run --release -p fetchrush-cli -- \
-  download http://127.0.0.1:4759/example.bin -o downloads</code></pre>
+  download http://<wbr>127.0.0.1:4759/<wbr>example.bin \
+  -o downloads</code></pre>
         <p>Rodar o mesmo comando de novo continua de onde parou.</p>
         <p>O <a href="https://github.com/edsuuu/fetchrush">código</a> está sob a licença Apache-2.0.</p>
         <p>A letra dos títulos é a Kanit, sob a <a href="fonts/OFL-kanit.txt">SIL Open Font License</a>.</p>
         <p>Compile com o Rust 1.97.1 ou mais novo. O último comando abre a janela e leva ao README, que diz o que cada sistema pede.</p>
-        <pre><code>git clone https://github.com/edsuuu/fetchrush
+        <pre><code>git clone https://github.com/<wbr>edsuuu/<wbr>fetchrush
 cd fetchrush</code></pre>
         <a class="command" href="https://github.com/edsuuu/fetchrush#instalar"><code>cargo run --release -p fetchrush-app</code></a>
     </section>
