@@ -13,11 +13,32 @@ Rodada de 26/12/2026, que fecha a branch `work/english`. Tudo em `127.0.0.1`, co
 
 Depois de `e842660` só mudaram documentos, fotos e o gatilho dos dois workflows. `ci` e `page` passaram nesse mesmo commit.
 
-**Resultado dos 40 critérios:** 40 passou, 0 falhou. No 30, o macOS foi testado só no computador, não no CI.
+**Resultado dos 40 critérios:** 40 passou, 0 falhou. No 30, o macOS passou no computador e, com a janela nova, também no CI.
 
 **Falta uma regra do programa:** o teste da janela com o `appassert` (seção "Regras do programa").
 
 Falta a revisão por uma pessoa.
+
+## Janela nova (26/12/2026, depois da tabela acima)
+
+Branch `work/window-design`: a janela refeita pela ficha, o `remove` com o app aberto e os motivos de rede em português. Nada foi compilado nem aberto no Mac do dono: tudo rodou no GitHub.
+
+| De onde vem a prova | Commit | Sistema | Resultado |
+|---|---|---|---|
+| `ci`, execução [51976135939](https://github.com/edsuuu/fetchrush/actions/runs/51976135939) | `396e045` | `ubuntu-latest` e `windows-latest` | verde, 259 passaram e 3 ignorados na suíte |
+| `ci`, execução [51978341859](https://github.com/edsuuu/fetchrush/actions/runs/51978341859), com a opção `macos` | `eb05b6c` | `macos-latest` (macOS 26 ARM64) e `ubuntu-latest` | verde nos dois. No macOS, 274 passaram e 3 ignorados, com as 15 comparações de imagem |
+| A mesma execução | `eb05b6c` | `windows-latest` | **vermelha**: `queue_of_two_never_exceeds_two_and_stops_and_resumes_by_keyboard` parou a fila antes de haver progresso gravado. O teste agora espera o progresso |
+| `ci`, execução [51978347804](https://github.com/edsuuu/fetchrush/actions/runs/51978347804) | `eb05b6c` | `windows-latest` | **vermelha**: `rule_i1_pauses_at_random_points` e `rule_i5_file_that_changes_while_paused_is_never_patched` terminaram o download antes da pausa. O motor de download não mudou nesta branch, e os dois passaram na execução 51976135939 |
+| `page`, execução [51976135964](https://github.com/edsuuu/fetchrush/actions/runs/51976135964) | `396e045` | `ubuntu-latest` | verde |
+| Imagens, janela real e vídeo: `ci`, execução [51976129708](https://github.com/edsuuu/fetchrush/actions/runs/51976129708), com a opção `images` | `396e045` | `macos-latest` | geradas, baixadas e lidas antes de entrar no repositório |
+
+O que foi visto nas imagens, e corrigido por causa delas:
+
+- o esfumado do egui parecia degradê na barra do último download da lista;
+- a barra cheia de um concluído chamava mais que a de quem ainda baixava;
+- em 760 px sobravam sete letras do nome, a sexta aba caía para outra linha e o número de "Com erro" ficava embaixo do botão de ordem;
+- das oito conexões, só quatro apareciam sem rolar;
+- `11` saía `1 1`, e o número 21 da régua ficava embaixo do horário de agora.
 
 ## Seguindo o README
 
@@ -68,10 +89,10 @@ Os nomes e a marca `ok` vêm da saída dos comandos. Onde o comando é `cargo te
 | 17 | categorias e nomes maliciosos | **passou** | `cargo test --workspace` | `criterion_17_each_category_has_its_folder ... ok`; `criterion_17_server_name_stays_in_the_folder_and_the_category_picks_the_subfolder ... ok`; `zip_goes_to_archives_new_category_works_and_malicious_name_stays_inside ... ok` |
 | 18 | fechar e abrir mantém tudo | **passou** | `cargo test --workspace` | `criterion_18_closing_and_opening_keeps_all ... ok` |
 | 19 | lote de 20 com linha inválida | **passou** | `cargo test --workspace` | `twenty_pasted_lines_become_twenty_downloads_and_an_invalid_line_holds_the_batch ... ok` |
-| 20 | colunas da lista e ordenação por qualquer uma | **passou** | `cargo test --workspace` e um teste temporário de 24/12/2026 que clica as 7 colunas (o do repositório só clica "Nome") | `row_tells_status_progress_speed_time_and_reason ... ok`; `column_click_sorts_and_the_filter_leaves_no_hidden_selection ... ok`; `qa_sete_colunas ... ok`: as 7 colunas mudaram a ordem nos dois cliques, "Fila" com três valores diferentes |
+| 20 | dados da lista e ordenação por qualquer um | **passou** | `cargo test --workspace` | `row_tells_status_progress_speed_time_and_reason ... ok`; `choosing_an_order_sorts_and_the_filter_leaves_no_hidden_selection ... ok`, que escolhe as 7 ordens do menu; `sorts_by_any_column_both_ways_and_without_sorting_keeps_arrival_order ... ok`, com valores diferentes em cada uma |
 | 21 | tudo por teclado, foco visível, controles com nome | **passou** | `cargo test --workspace` | `every_action_works_with_tab_and_space_only ... ok`; `no_unnamed_control_in_any_status ... ok`; "Abrir pasta" chamou `open -R <folder>/example.iso` num teste temporário de 23/12, não repetido (o código dela não mudou). O Finder não foi aberto e o VoiceOver não foi usado |
-| 22 | telas, larguras, temas, 5.000 itens, quadro e contraste | **passou** | `cargo test --workspace` e `cargo test -p fetchrush-app --release --test frame -- --ignored` | `five_thousand_items_draw_only_the_visible_rows ... ok`; `median_frame_with_five_thousand_items ... ok`; no macOS em 24/12/2026, mediana 0,81 ms e p95 9,26 ms em 240 quadros, com o Mac dividido com outros projetos. Mede eventos, tela e malha na CPU: o desenho na placa de vídeo não entra; imagens em `docs/evidence/design/app-*.png` |
-| 23 | painel de detalhe | **passou** | `cargo xtask capture` | imagens da janela real refeitas em 26/12/2026, em `site/media/window-*.png`: 8 trechos, velocidade de cada um, "retoma de onde parou", endereço e pasta |
+| 22 | telas, larguras, temas, 5.000 itens, quadro e contraste | **passou** | `cargo test --workspace` e `cargo test -p fetchrush-app --release --test frame -- --ignored` | `five_thousand_items_draw_only_the_visible_rows ... ok`; `median_frame_with_five_thousand_items ... ok`; com a janela nova, no `macos-latest` da execução [51980426075](https://github.com/edsuuu/fetchrush/actions/runs/51980426075), mediana 1,03 ms, p95 7,76 ms e pior quadro 19,88 ms em 240 quadros. Mede eventos, tela e malha na CPU: o desenho na placa de vídeo não entra; imagens em `docs/evidence/design/app-*.png` |
+| 23 | detalhe, dentro da faixa | **passou** | `cargo xtask capture`, na execução 51976129708 | janela real em `docs/evidence/design/window-*.png`: 8 trechos, velocidade de cada um, "retoma de onde parou", endereço e pasta |
 | 24 | CLI com o mesmo motor, erro em uma linha, Ctrl-C | **passou** | `cargo test --workspace` e os comandos do README | `criterion_24_add_remove_serve_and_list ... ok`; `criterion_24_ctrl_c_pauses_cleanly_and_running_again_resumes ... ok`; `criterion_24_wrong_argument_prints_one_line ... ok`. O Ctrl-C de verdade roda também no Windows: os quatro testes `criterion_24_ctrl_c_*` estão `ok` no `windows-latest` nas quatro execuções do `ci`: 51869245494, 51873239098, 51876738212 e 51885570909 |
 | 25 | API local | **passou** | `cargo test --workspace` | `criterion_25_only_the_token_holder_with_the_right_host_and_no_site_gets_in ... ok`; `criterion_25_oversized_body_bad_url_and_bad_request_create_no_download ... ok`; `listens_only_on_127_0_0_1_and_the_token_file_belongs_to_the_owner ... ok` |
 | 26 | extensão. O uso no navegador do dono depende dele | **passou** | `npx playwright test --project extension-api --project extension` | No `ci` 51885570909: `16 passed (25.7s)` no `ubuntu-latest` e `16 passed (28.5s)` no `windows-latest`. São 15 com o `chrome` simulado contra a API de verdade e 1 com a extensão carregada no Chromium: `no navegador de verdade: opções, dúvida, troca e API fora do ar` |
@@ -87,7 +108,7 @@ Os nomes e a marca `ok` vêm da saída dos comandos. Onde o comando é `cargo te
 | 36 | servidor sem saída termina em erro | **passou** | `cargo test --workspace` | `criterion_36_server_that_cuts_and_does_not_resume_ends_in_error ... ok`; `criterion_36_server_that_lies_about_the_size_without_range_ends_in_error ... ok` |
 | 37 | conexão muda | **passou** | `cargo test --workspace` | `criterion_37_mute_connection_is_abandoned ... ok`; `criterion_37_waiting_for_the_limit_does_not_count_as_silence ... ok` |
 | 38 | morte durante a finalização | **passou** | `cargo test --workspace` | `criterion_38_kill_while_finishing_comes_back_completed ... ok`; `criterion_38_what_died_while_finishing_opens_completed_without_the_network ... ok` |
-| 39 | pasta de dados ocupada | **passou** | `cargo test --workspace` e `fetchrush download` com a janela aberta | `criterion_39_with_the_lock_taken_every_command_exits_with_code_3 ... ok`; `criterion_39_without_an_api_on_the_other_side_add_and_list_exit_with_code_3 ... ok`; `criterion_39_the_second_instance_neither_opens_nor_writes ... ok` |
+| 39 | pasta de dados ocupada | **passou** | `cargo test --workspace` e `fetchrush download` com a janela aberta | `criterion_39_with_the_lock_taken_every_command_exits_with_code_3 ... ok`; `criterion_39_without_an_api_on_the_other_side_add_list_and_remove_exit_with_code_3 ... ok`; `criterion_39_remove_uses_the_api_of_the_folder_holder ... ok`; `criterion_39_the_second_instance_neither_opens_nor_writes ... ok` |
 | 40 | `Content-Encoding` não pedido | **passou** | `cargo test --workspace` | `criterion_40_compression_nobody_asked_for ... ok` |
 
 ## Regras do programa
@@ -104,7 +125,7 @@ Valem mais que o plano e não estão nos 40 critérios.
 
 ### Nomes em inglês
 
-Rodado em 26/12/2026 sobre `65c1a85`, na raiz do repositório. Lê os arquivos de código versionados, tira comentários e textos entre aspas (e o texto corrido do HTML, os `name:` dos workflows e as expressões regulares dos testes, que citam mensagens) e mostra cada identificador com acento ou com um radical do código antigo. A última linha faz o mesmo com o nome de todos os arquivos.
+Rodado em 26/12/2026 sobre `65c1a85`, na raiz do repositório, antes da janela nova. Lê os arquivos de código versionados, tira comentários e textos entre aspas (e o texto corrido do HTML, os `name:` dos workflows e as expressões regulares dos testes, que citam mensagens) e mostra cada identificador com acento ou com um radical do código antigo. A última linha faz o mesmo com o nome de todos os arquivos.
 
 ```sh
 PT='baix|fila|trecho|pasta|arquiv|lista|estado|diario|tamanho|veloc|conex|servid|limite([^d]|$)|agenda|categoria|ajuste|tela|janela|botao|linha|coluna|pausa|retom|puxa'
@@ -185,11 +206,11 @@ macOS ARM64: `cargo test -j 4 --workspace --locked`, código 0, **264 passaram, 
 
 ## Mídias
 
-Todas em `site/media/` e carregadas pela página. As imagens foram refeitas em 26/12/2026, e o vídeo é de 24/12/2026. Nenhuma tela foi montada em editor de imagem.
+Todas em `site/media/` e carregadas pela página. Imagens e vídeo foram refeitos em 26/12/2026, na execução 51976129708. Nenhuma tela foi montada em editor de imagem.
 
 | Arquivo | Como saiu |
 |---|---|
-| `window-dark.png`, `window-light.png` | janela real, gravada por ela mesma (`fetchrush-app --print`), com downloads de verdade contra o `fetchrush-faults`: `cargo xtask capture` |
+| `window-dark.png`, `window-light.png` | cópias de `app-list-*-1100.png`, conferidas por `crates/app/tests/images.rs`: interface real, com lista de exemplo. A janela real, gravada por ela mesma (`fetchrush-app --print`) com downloads de verdade contra o `fetchrush-faults`, está em `docs/evidence/design/window-*.png`, em 1024 px, a tela do computador do GitHub |
 | `fetchrush.mp4`, `fetchrush-poster.png` | `KITTEST_RECORD=1 cargo test -p fetchrush-app --features video --test walkthrough`: interface e motor reais, renderizada fora da tela, o que a legenda do vídeo diz. 4 quadros por segundo, H.264 |
 | `screen-*-dark.png`, `screen-*-light.png` | cópias das imagens conferidas por `crates/app/tests/images.rs`: interface real, com lista de exemplo |
 
@@ -197,15 +218,12 @@ O vídeo foi visto, um quadro a cada 4 s. A Gravação de Tela não está libera
 
 ## Continuam abertos
 
-1. **A janela do aplicativo não foi refeita pela ficha do programa.** Faltam as raias de 56 px, as abas de categoria, a régua de fila e agenda e a Kanit nos números.
-2. **Falta o teste da janela com o `appassert`.**
-3. **Ninguém abriu a janela no Windows nem no Linux.** Neles a prova é a dos testes automáticos.
-4. **Leitor de tela não foi usado**, nem na janela nem na página.
-5. **`remove` com o Fetchrush aberto sai com código 3 e manda usar `add`.** Falta a remoção pela API. Está nas primeiras tarefas.
-6. **O motivo da rede sai com texto do sistema em inglês.** Obtido: `não foi possível falar com o servidor: Connection refused (os error 61)`.
-7. **No tema claro da janela, o que falta baixar fica quase preto** (`#141414`) e chama mais que o laranja. O contraste passa.
-8. **`cargo run -p` compila de novo depois do `cargo build --release`.**
-9. **O teste de ordenação do repositório só clica "Nome".**
+1. **Falta o teste da janela com o `appassert`.**
+2. **Ninguém abriu a janela no Windows nem no Linux.** Neles a prova é a dos testes automáticos.
+3. **Leitor de tela não foi usado**, nem na janela nova nem na página.
+4. **O motivo de disco sai na língua do sistema.** Só rede e conexão segura foram traduzidos: `disco: ...` ainda traz o texto do sistema.
+5. **Dois testes de pausa (`rule_i1` e `rule_i5`) dependem da velocidade do disco** e caíram uma vez no `windows-latest`.
+6. **`cargo run -p` compila de novo depois do `cargo build --release`.**
 
 ## Caminhos, segredos, autores e temporários
 
