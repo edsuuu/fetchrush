@@ -4,11 +4,13 @@
 mod real;
 
 use std::fs;
+use std::sync::mpsc::sync_channel;
+use std::time::Duration;
 
 use eframe::egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
-use fetchrush_app::bridge::ApiStatus;
-use fetchrush_engine::domain::state::{Download, Status, Theme};
+use fetchrush_app::bridge::{ApiStatus, Bridge, Request};
+use fetchrush_engine::domain::state::{Download, Settings, Status, Theme};
 use fetchrush_engine::{Service, Timings};
 use fetchrush_faults::{Mode, Server, generate, listen_in_range};
 use real::{OpenWindow, board, downloads, folders, key, listing, open, open_with, paste, press, wait_for, write};
@@ -322,8 +324,6 @@ fn busy_port_becomes_a_warning_and_changing_the_port_fixes_it() {
     let running = format!("Extensão em 127.0.0.1:{free}");
     wait_for(&mut window, "a API subir", |window| window.query_by_label(&running).is_some());
     let ApiStatus::Listening { token, .. } = board(&window).api else { panic!("a API não subiu") };
-    // A porta aparece na barra antes de a resposta fechar o formulário, e aberto ele prende o clique.
-    wait_for(&mut window, "os ajustes fecharem", |window| !says(window, "Pasta padrão"));
 
     press(&mut window, "Ajustes");
     assert!(window.query_all_by_label_contains(&token).next().is_none(), "o token não aparece inteiro");
@@ -336,6 +336,46 @@ fn busy_port_becomes_a_warning_and_changing_the_port_fixes_it() {
         .iter()
         .any(|command| matches!(command, eframe::egui::OutputCommand::CopyText(text) if *text == token));
     assert!(copied);
+}
+
+/// O serviço para a cada aviso até o teste olhar o quadro: a porta nova já vem com a resposta que fecha o
+/// formulário, e quem a vê na barra pode clicar.
+#[test]
+fn new_port_is_announced_together_with_the_reply() {
+    let (_root, data, _) = folders();
+    let busy = [(); 2].map(|()| listen_in_range());
+    let [first, second] = busy.each_ref().map(|listener| listener.local_addr().unwrap().port());
+    let mut settings = {
+        let service = Service::open(&data, Timings::default()).unwrap();
+        let settings = Settings { port: first, ..service.snapshot().settings };
+        service.set_settings(settings.clone()).unwrap();
+        settings
+    };
+    // Antes dos canais, para cair depois deles: fechar espera o serviço, e ele esperaria o teste.
+    let bridge;
+    let (announce, announced) = sync_channel(0);
+    let (seen, resume) = sync_channel(0);
+    bridge = Bridge::open(data, Timings::default(), true, move || {
+        if announce.send(()).is_ok() {
+            resume.recv().ok();
+        }
+    });
+    let until = |wanted: u16| {
+        loop {
+            announced.recv_timeout(Duration::from_secs(30)).unwrap();
+            let board = bridge.board();
+            seen.send(()).unwrap();
+            if matches!(board.api, ApiStatus::Failed { port, .. } if port == wanted) {
+                return board;
+            }
+        }
+    };
+    until(first);
+
+    settings.port = second;
+    bridge.ask(Request::Configure(Box::new(settings)));
+
+    assert_eq!(until(second).reply, Some(Ok(0)));
 }
 
 fn focused(window: &OpenWindow) -> String {

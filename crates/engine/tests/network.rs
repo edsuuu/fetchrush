@@ -247,7 +247,9 @@ async fn criterion_14_refusal_before_the_first_206_does_not_stop_the_download() 
     });
     let began = Instant::now();
 
-    let completed = scene.download("/c14-refusal-early/file.bin").await.unwrap();
+    let (timings, control) = (without_disk_pauses(), Control::default());
+    let download = scene.download_with("/c14-refusal-early/file.bin", &timings, &control);
+    let completed = within_deadline(download).await.unwrap();
 
     let time = began.elapsed();
     println!("critério 14, recusa antes do 206: {time:?}");
