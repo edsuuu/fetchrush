@@ -17,7 +17,7 @@ use crate::{format, icons};
 pub const HEIGHT: f32 = 232.0;
 const LINE: f32 = 24.0;
 /// Com esta altura, as oito conexões de fábrica aparecem sem rolar.
-const CONNECTION: f32 = 20.0;
+const CONNECTION: f32 = 19.0;
 /// Daqui para cima cabem duas colunas de trechos.
 const TWO_COLUMNS: f32 = 520.0;
 

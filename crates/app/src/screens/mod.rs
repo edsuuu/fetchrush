@@ -811,7 +811,7 @@ fn open_lane(
     let area = Rect::from_min_size(lane.left_bottom(), Vec2::new(lane.width(), detail::HEIGHT));
     ui.painter().rect_filled(area, 0.0, tokens.tint);
     ui.painter().rect_filled(area.with_max_x(area.left() + 6.0), 0.0, tokens.highlight);
-    let inside = Rect::from_min_max(area.min + Vec2::new(MARGIN, 4.0), area.max - Vec2::new(MARGIN, 12.0));
+    let inside = Rect::from_min_max(area.min + Vec2::new(MARGIN, 4.0), area.max - Vec2::new(MARGIN, 8.0));
     let mut child = ui.new_child(UiBuilder::new().id_salt(("detail", download.id)).max_rect(inside));
     detail::draw(&mut child, tokens, listing, download, requests);
 }
