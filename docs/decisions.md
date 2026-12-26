@@ -361,3 +361,4 @@ Quem conferiu não desenhou a página. O que as fotos mostraram e o que mudou:
 | "concluído após a queda", "concluído, arquivo novo" e "recomeçou: arquivo mudou" | Os textos de antes não cabem em uma linha com a letra maior |
 | Saiu o `npm run record`: as fotos da página no repositório vêm do artefato `page-photos` do CI | Teste de navegador não roda no Mac, e a mesma foto saía de dois lugares |
 | Na foto da página inteira a janela cresce até a altura da página | Antes a prateleira, que é presa na tela, saía no meio do texto |
+| Imagens da janela e das quatro telas refeitas com `cargo xtask capture` | As de antes mostravam a pasta temporária com o nome antigo do projeto. O vídeo já tinha o nome novo e ficou |
