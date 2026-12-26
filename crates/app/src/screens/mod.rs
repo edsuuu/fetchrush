@@ -587,10 +587,13 @@ impl Screen {
                     node.set_multiselectable();
                 });
                 scrollable.show_viewport(ui, |ui, viewport| {
-                    ui.set_height(lane_top(total, open));
+                    let height = lane_top(total, open);
+                    ui.set_height(height);
                     let area = ui.max_rect();
-                    let visible = lane_at(viewport.min.y, open)..(lane_at(viewport.max.y, open) + 1).min(total);
-                    let end = area.top() + lane_top(total, open);
+                    // Se a lista encurtou, a rolagem deste quadro ainda é a antiga e passa do fim.
+                    let top = viewport.min.y.min(height - viewport.height());
+                    let visible = lane_at(top, open)..(lane_at(viewport.max.y, open) + 1).min(total);
+                    let end = area.top() + height;
                     ui.painter().hline(area.left()..=area.left() + width, end - 0.5, (1.0, tokens.line));
                     // O Tab entra pela linha do cursor ou, se ela não está à vista, pela primeira,
                     // que devolve o foco ao cursor: as teclas agem nele.
