@@ -314,12 +314,16 @@ fn busy_port_becomes_a_warning_and_changing_the_port_fixes_it() {
     press(&mut window, &warning);
     assert!(says(&window, "outro programa já usa essa porta"));
 
-    let free = listen_in_range().local_addr().unwrap().port();
+    // Fora da faixa do `listen_in_range`: solta, uma porta de lá vai para o servidor de outro teste antes
+    // de a janela a abrir.
+    let free = 4750;
     write(&mut window, "Porta", &free.to_string());
     press(&mut window, "Salvar");
     let running = format!("Extensão em 127.0.0.1:{free}");
     wait_for(&mut window, "a API subir", |window| window.query_by_label(&running).is_some());
     let ApiStatus::Listening { token, .. } = board(&window).api else { panic!("a API não subiu") };
+    // A porta aparece na barra antes de a resposta fechar o formulário, e aberto ele prende o clique.
+    wait_for(&mut window, "os ajustes fecharem", |window| !says(window, "Pasta padrão"));
 
     press(&mut window, "Ajustes");
     assert!(window.query_all_by_label_contains(&token).next().is_none(), "o token não aparece inteiro");

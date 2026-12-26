@@ -4,7 +4,7 @@ mod interrupter;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{PipeReader, PipeWriter, Read, Write, pipe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, LazyLock};
@@ -95,6 +95,16 @@ fn read(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
         pipe.read_to_end(&mut all).unwrap();
         all
     })
+}
+
+/// Um cano entupido: quem escreve nele espera até alguém ler tudo. O byte lido aqui prova que a escrita
+/// maior que o cano já tomou a vez.
+fn clogged_pipe() -> (PipeReader, PipeWriter) {
+    let (mut reader, writer) = pipe().unwrap();
+    let mut plug = writer.try_clone().unwrap();
+    thread::spawn(move || plug.write_all(&vec![b'\n'; MIB]));
+    reader.read_exact(&mut [0]).unwrap();
+    (reader, writer)
 }
 
 /// Morre junto com o teste, passe ele ou não.
@@ -301,17 +311,24 @@ fn criterion_24_ctrl_c_on_the_second_address_and_running_again_does_not_repeat_t
     assert_eq!(names, ["a.bin", "b.bin", "c.bin"]);
 }
 
-/// Entre o arquivo ficar pronto e o `fetchrush` perceber passa até um quarto de segundo.
+/// Entre o arquivo ficar pronto e o `fetchrush` perceber passa até um quarto de segundo. Se o Ctrl-C
+/// demorar mais que isso, a saída entupida segura o processo ao mostrar o caminho: ele não acaba antes.
 #[test]
 fn criterion_24_ctrl_c_with_the_file_just_completed_does_not_repeat_it() {
     publish("/c24-ready/a.bin", KIB, MIB);
-    publish("/c24-ready/b.bin", KIB, MIB);
+    // Só responde na repetição: o lote não pode acabar antes do Ctrl-C.
+    SERVER.publish("/c24-ready/b.bin", Mode { mute: true, ..Mode::default() });
     let [a, b] = ["a", "b"].map(|name| SERVER.url(&format!("/c24-ready/{name}.bin")));
     let mut interrupter = Interrupter::start();
     let mut interrupt_when_a_is_ready = |scene: &Scene, command: &[&str]| {
-        let process = scene.start(command);
+        let (stdout, clogged) = clogged_pipe();
+        let mut child = scene.command(command).stdout(clogged).spawn().unwrap();
+        let stderr = Some(read(child.stderr.take().unwrap()));
+        let mut process = Process { child, stdout: None, stderr };
         wait_until(|| scene.destination().join("a.bin").exists());
-        interrupt(&mut interrupter, process)
+        interrupter.interrupt(process.child.id());
+        process.stdout = Some(read(stdout));
+        process.finish()
     };
 
     let alone = Scene::new();
@@ -322,6 +339,7 @@ fn criterion_24_ctrl_c_with_the_file_just_completed_does_not_repeat_it() {
     let command = ["download", &a, &b, "-o", "destination"];
     let end = interrupt_when_a_is_ready(&batch, &command);
     assert_eq!(end.status.code(), Some(130), "{}", text(&end.stderr));
+    publish("/c24-ready/b.bin", KIB, MIB);
     assert!(batch.fetchrush(&command).status.success());
     assert_eq!(batch.files(), ["a.bin", "b.bin"]);
 }
