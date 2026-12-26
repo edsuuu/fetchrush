@@ -110,16 +110,25 @@ pub fn draw(
         if span.start == 0 {
             continue;
         }
-        let height = area.height() * progress;
-        let cut =
-            |width: f32| Rect::from_min_size(pos2(x(span.start) - width / 2.0, area.top()), Vec2::new(width, height));
-        // O contorno dos dois lados do corte. Num trecho estreito ele encheria o trecho inteiro.
-        if part(span.start, span.end).width() >= NARROW {
-            painter.rect_filled(cut(CUT_WIDTH + OUTLINE * 2.0), 0.0, color);
-        }
-        painter.rect_filled(cut(CUT_WIDTH), 0.0, behind);
+        let cut = Rect::from_min_size(
+            pos2(x(span.start) - CUT_WIDTH / 2.0, area.top()),
+            Vec2::new(CUT_WIDTH, area.height() * progress),
+        );
+        // O contorno de cada lado do corte. Num trecho estreito ele encheria o trecho inteiro.
+        let border = |span: &Span| if part(span.start, span.end).width() < NARROW { 0.0 } else { OUTLINE };
+        let previous = download.segments.iter().find(|previous| previous.end == span.start);
+        let (left, right) = (cut.left() - previous.map_or(OUTLINE, border), cut.right() + border(span));
+        painter.rect_filled(cut.with_min_x(left).with_max_x(right), 0.0, color);
+        painter.rect_filled(cut, 0.0, behind);
         if progress < 1.0 {
             ui.ctx().request_repaint();
+        }
+    }
+    // Num trecho mais fino que isto, os dois cortes cobririam tudo: fica um traço no lugar dele.
+    for span in &download.segments {
+        let part = part(span.start, span.end);
+        if part.width() < CUT_WIDTH * 2.0 {
+            painter.rect_filled(Rect::from_center_size(part.center(), Vec2::new(CUT_WIDTH, area.height())), 0.0, color);
         }
     }
 }
@@ -178,8 +187,12 @@ pub fn segment_color(status: &Status, tokens: &Tokens) -> Color32 {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{Context, RawInput, Shape};
+    use fetchrush_engine::domain::state::Theme;
+
     use super::*;
     use crate::samples::download;
+    use crate::theme::tokens;
 
     fn with_segments(limits: &[(u64, u64)]) -> Download {
         let segments = limits.iter().map(|&(start, end)| Span { start, position: start, end }).collect();
@@ -209,5 +222,25 @@ mod tests {
         assert_eq!(splits.progress(&split_segment, 11.0 + CUT_SECONDS), [1.0, 1.0, 1.0]);
 
         assert_eq!(splits.progress(&with_segments(&[(0, 100)]), 12.0), [1.0], "recomeçou com um trecho só");
+    }
+
+    #[test]
+    fn narrow_segment_stays_in_sight_and_the_neighbors_keep_their_border() {
+        let tokens = tokens(Theme::Dark);
+        let area = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(200.0, 20.0));
+        let download = with_segments(&[(0, 50), (51, 100), (50, 51)]);
+        let output = Context::default().run_ui(RawInput::default(), |ui| {
+            draw(ui, tokens, &mut Splits::default(), (area, tokens.background), &download, None, true);
+        });
+        let on_top = |x: f32| {
+            let mut fills = output.shapes.iter().rev().filter_map(|clipped| match &clipped.shape {
+                Shape::Rect(shape) if shape.fill != Color32::TRANSPARENT => Some(shape),
+                _ => None,
+            });
+            fills.find(|shape| shape.rect.contains(pos2(x, 10.0))).map(|shape| shape.fill)
+        };
+
+        let (cut, border) = (Some(tokens.background), Some(tokens.highlight));
+        assert_eq!([98.0, 99.5, 101.0, 102.5, 104.0].map(on_top), [border, cut, border, cut, border]);
     }
 }
