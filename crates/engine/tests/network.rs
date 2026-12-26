@@ -116,9 +116,12 @@ async fn criterion_13_global_limit_applies_to_the_sum_and_changes_at_once() {
         let with_4 = measure(3).await;
         limit.change(per_second(MIB / 2));
         sleep(Duration::from_secs(2)).await;
-        // Um bloco chega a 408 KiB: em poucos segundos desta taxa, ele sozinho passa da tolerância.
-        let with_half = measure(12).await;
+        // Um bloco chega a 408 KiB, e em 12 s desta taxa só cabem 15: dois ou três a menos já saem da
+        // tolerância. A média é a de 24 s; os 12 primeiros provam que a taxa velha acabou.
+        let after_the_change = measure(12).await;
+        let with_half = f64::midpoint(after_the_change, measure(12).await);
         controls.iter().for_each(Control::pause);
+        assert!(after_the_change <= 0.55, "a taxa velha continuou: {after_the_change} MiB/s");
         [with_1, with_4, with_half]
     };
     let (ends, measurements) =
@@ -242,19 +245,18 @@ async fn criterion_14_splitting_does_not_lose_a_connection_the_server_accepts() 
 async fn criterion_14_refusal_before_the_first_206_does_not_stop_the_download() {
     let scene = Scene::new();
     let (source, route) = publish("/c14-refusal-early/file.bin", 16 * MIB, |mode| {
-        (mode.cap, mode.retry_after, mode.rate) = (Some((3, 429)), Some(20), Some(4 * MIB as u64));
+        (mode.cap, mode.retry_after, mode.rate) = (Some((3, 429)), Some(3600), Some(4 * MIB as u64));
         mode.delay = Duration::from_millis(50);
     });
-    let began = Instant::now();
+    // Quem obedecer ao Retry-After não termina no prazo do teste. O tempo em si não serve de prova: cada
+    // trecho que acaba espera o disco.
+    let timings = Timings { max_retry_after: Duration::from_secs(3600), ..timings() };
+    let control = Control::default();
 
-    let (timings, control) = (without_disk_pauses(), Control::default());
     let download = scene.download_with("/c14-refusal-early/file.bin", &timings, &control);
     let completed = within_deadline(download).await.unwrap();
 
-    let time = began.elapsed();
-    println!("critério 14, recusa antes do 206: {time:?}");
     same_sha(&completed.path, &source);
-    assert!(time < Duration::from_secs(10), "esperou o Retry-After: {time:?}");
     assert_eq!(route.peak(), 3);
     let refusals = route.responses(429);
     assert!((5..10).contains(&refusals), "{refusals} recusas: as 5 extras pediram antes da hora");
