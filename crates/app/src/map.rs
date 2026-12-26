@@ -15,8 +15,6 @@ use crate::theme::Tokens;
 const CUT_SECONDS: f64 = 0.2;
 const CUT_WIDTH: f32 = 2.0;
 const OUTLINE: f32 = 2.0;
-/// Trecho mais estreito que isto não ganha contorno dos lados.
-const NARROW: f32 = 12.0;
 /// Fração da barra que a faixa de tamanho desconhecido ocupa, e voltas por segundo.
 const BAND_WIDTH: f32 = 0.22;
 const LAPS_PER_SECOND: f64 = 0.3;
@@ -106,29 +104,27 @@ pub fn draw(
     }
     let now = ui.input(|input| input.time);
     let progresses = if reduce_motion { vec![1.0; download.segments.len()] } else { splits.progress(download, now) };
-    for (span, progress) in download.segments.iter().zip(progresses) {
-        if span.start == 0 {
-            continue;
-        }
-        let cut = Rect::from_min_size(
-            pos2(x(span.start) - CUT_WIDTH / 2.0, area.top()),
-            Vec2::new(CUT_WIDTH, area.height() * progress),
-        );
-        // O contorno de cada lado do corte. Num trecho estreito ele encheria o trecho inteiro.
-        let border = |span: &Span| if part(span.start, span.end).width() < NARROW { 0.0 } else { OUTLINE };
-        let previous = download.segments.iter().find(|previous| previous.end == span.start);
-        let (left, right) = (cut.left() - previous.map_or(OUTLINE, border), cut.right() + border(span));
-        painter.rect_filled(cut.with_min_x(left).with_max_x(right), 0.0, color);
-        painter.rect_filled(cut, 0.0, behind);
-        if progress < 1.0 {
-            ui.ctx().request_repaint();
-        }
+    if progresses.iter().any(|progress| *progress < 1.0) {
+        ui.ctx().request_repaint();
+    }
+    let cut = |(span, progress): (&Span, f32)| {
+        let corner = pos2(x(span.start) - CUT_WIDTH / 2.0, area.top());
+        Rect::from_min_size(corner, Vec2::new(CUT_WIDTH, area.height() * progress))
+    };
+    let cuts = download.segments.iter().zip(progresses).filter(|(span, _)| span.start > 0).map(cut);
+    let cuts: Vec<Rect> = cuts.collect();
+    // Primeiro o contorno dos dois lados de todos: o de um corte não cobre o corte vizinho.
+    for cut in &cuts {
+        painter.rect_filled(cut.expand2(Vec2::new(OUTLINE, 0.0)), 0.0, color);
+    }
+    for cut in &cuts {
+        painter.rect_filled(*cut, 0.0, behind);
     }
     // Num trecho mais fino que isto, os dois cortes cobririam tudo: fica um traço no lugar dele.
     for span in &download.segments {
         let part = part(span.start, span.end);
-        if part.width() < CUT_WIDTH * 2.0 {
-            painter.rect_filled(Rect::from_center_size(part.center(), Vec2::new(CUT_WIDTH, area.height())), 0.0, color);
+        if part.width() < CUT_WIDTH + OUTLINE {
+            painter.rect_filled(Rect::from_center_size(part.center(), Vec2::new(OUTLINE, area.height())), 0.0, color);
         }
     }
 }
@@ -229,9 +225,10 @@ mod tests {
         let tokens = tokens(Theme::Dark);
         let area = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(200.0, 20.0));
         let download = with_segments(&[(0, 50), (51, 100), (50, 51)]);
-        let output = Context::default().run_ui(RawInput::default(), |ui| {
+        let mut output = Context::default().run_ui(RawInput::default(), |ui| {
             draw(ui, tokens, &mut Splits::default(), (area, tokens.background), &download, None, true);
         });
+        output.textures_delta.clear();
         let on_top = |x: f32| {
             let mut fills = output.shapes.iter().rev().filter_map(|clipped| match &clipped.shape {
                 Shape::Rect(shape) if shape.fill != Color32::TRANSPARENT => Some(shape),
