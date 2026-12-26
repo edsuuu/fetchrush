@@ -29,7 +29,10 @@ Branch `work/window-design`: a janela refeita pela ficha, o `remove` com o app a
 | `ci`, execução [51978341859](https://github.com/edsuuu/fetchrush/actions/runs/51978341859), com a opção `macos` | `eb05b6c` | `macos-latest` (macOS 26 ARM64) e `ubuntu-latest` | verde nos dois. No macOS, 274 passaram e 3 ignorados, com as 15 comparações de imagem |
 | A mesma execução | `eb05b6c` | `windows-latest` | **vermelha**: `queue_of_two_never_exceeds_two_and_stops_and_resumes_by_keyboard` parou a fila antes de haver progresso gravado. O teste agora espera o progresso |
 | `ci`, execução [51978347804](https://github.com/edsuuu/fetchrush/actions/runs/51978347804) | `eb05b6c` | `windows-latest` | **vermelha**: `rule_i1_pauses_at_random_points` e `rule_i5_file_that_changes_while_paused_is_never_patched` terminaram o download antes da pausa. O motor de download não mudou nesta branch, e os dois passaram na execução 51976135939 |
-| `page`, execução [51976135964](https://github.com/edsuuu/fetchrush/actions/runs/51976135964) | `396e045` | `ubuntu-latest` | verde |
+| `ci`, execuções [51981666423](https://github.com/edsuuu/fetchrush/actions/runs/51981666423) e [51983202915](https://github.com/edsuuu/fetchrush/actions/runs/51983202915) | `6371737` e `d0f3bd8` | o mesmo | Linux verde. Windows **vermelho**: na primeira, o Ctrl-C de `criterion_24_ctrl_c_with_the_file_just_completed_does_not_repeat_it` chegou depois de o processo sair; na segunda, três testes de velocidade (`criterion_11` e dois `criterion_13`) |
+| A execução 51983202915, com o Windows repetido sem mudar o código | `d0f3bd8` | `ubuntu-latest` e `windows-latest` | verde |
+| `ci` na `main`, para comparar: [51984842421](https://github.com/edsuuu/fetchrush/actions/runs/51984842421) | `80621b3` | os mesmos | verde |
+| `page`, execução [51983202893](https://github.com/edsuuu/fetchrush/actions/runs/51983202893), de onde vêm as fotos da página | `d0f3bd8` | `ubuntu-latest` | verde |
 | Imagens, janela real e vídeo: `ci`, execução [51976129708](https://github.com/edsuuu/fetchrush/actions/runs/51976129708), com a opção `images` | `396e045` | `macos-latest` | geradas, baixadas e lidas antes de entrar no repositório |
 
 O que foi visto nas imagens, e corrigido por causa delas:
@@ -222,7 +225,7 @@ O vídeo foi visto, um quadro a cada 4 s. A Gravação de Tela não está libera
 2. **Ninguém abriu a janela no Windows nem no Linux.** Neles a prova é a dos testes automáticos.
 3. **Leitor de tela não foi usado**, nem na janela nova nem na página.
 4. **O motivo de disco sai na língua do sistema.** Só rede e conexão segura foram traduzidos: `disco: ...` ainda traz o texto do sistema.
-5. **Dois testes de pausa (`rule_i1` e `rule_i5`) dependem da velocidade do disco** e caíram uma vez no `windows-latest`.
+5. **Seis testes de tempo caíram no `windows-latest`**, cada um uma vez, em três execuções da branch, e passaram na repetição. Na `main`, a única execução do mesmo dia passou inteira. São `rule_i1`, `rule_i5`, `criterion_11`, dois `criterion_13` e um `criterion_24`. Todos medem ritmo ou apostam corrida com o processo, e o computador do GitHub variou muito: os mesmos 8 testes de `properties` levaram 12,7 s numa execução e 35,4 s em outra.
 6. **`cargo run -p` compila de novo depois do `cargo build --release`.**
 
 ## Caminhos, segredos, autores e temporários
