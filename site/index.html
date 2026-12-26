@@ -5,74 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fetchrush: gerenciador de downloads em trechos</title>
 <meta name="description" content="Gerenciador de downloads em Rust: baixa o arquivo em trechos, retoma o que caiu, com filas, agenda, limite de velocidade e linha de comando.">
+<meta name="theme-color" content="#ff6a00" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0e0e" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="images/symbol.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/big-shoulders-display-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/kanit-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script src="race.js" defer></script>
+<script src="shelf.js" type="module"></script>
 </head>
 <body>
 <a class="skip-link" href="#content">Pular para o conteúdo</a>
 
-<header class="band topbar">
-    <a class="brand" href="./"><img src="images/symbol.svg" alt="" width="34" height="34">Fetchrush</a>
-    <nav aria-label="Seções">
-        <a href="#app">Aplicativo</a>
-        <a href="#failures">Quando cai</a>
-        <a href="#start">Começar</a>
-        <a href="https://github.com/edsuuu/fetchrush">Código</a>
-    </nav>
-</header>
+<main id="content">
+    <p class="brand"><img src="images/symbol.svg" alt="" width="40" height="40">Fetchrush</p>
+    <h1>Baixa em trechos e retoma o que caiu</h1>
+    <p>Gerenciador de downloads em Rust, com janela e linha de comando. Corta o arquivo em pedaços, baixa todos ao mesmo tempo e continua de onde parou.</p>
+    <p class="lead">Clique para baixar <a href="data/trace.json" data-case="eight">um arquivo de 32 MiB com oito conexões</a> ou <a href="data/measurements.json" data-case="one">o mesmo arquivo com uma conexão só</a>. No meio do caminho, <a href="data/trace.json" data-case="drop">derrube a rede</a>. Depois <a href="data/trace.json" data-case="change">troque o arquivo no servidor</a> e veja o download recomeçar em vez de misturar os trechos.</p>
+    <p class="soft">Os downloads aparecem na prateleira aqui embaixo. Nenhum arquivo é pedido à rede nem salvo no seu computador: ela repete uma medida gravada.</p>
 
-<main id="content" class="band">
-    <div class="hero">
-        <h1>Baixa em trechos e retoma o que caiu</h1>
-        <p>Gerenciador de downloads em Rust, com janela e linha de comando. Corta o arquivo em pedaços, baixa todos ao mesmo tempo e continua de onde parou.</p>
-
-        <figure class="race" data-race data-eight="4.3" data-one="32.51">
-            <div class="lane">
-                <div class="lane-name">
-                    <h2>8 conexões</h2>
-                    <p><small>50%</small>4,30 s</p>
-                </div>
-                <div class="map map-numbered" role="img" aria-label="50% baixado em 8 trechos" data-status="downloading" data-map-eight>
-                    <span class="segment" style="--filled:.5"><i></i></span>
-                    <span class="segment" style="--filled:.5"><i></i></span>
-                    <span class="segment" style="--filled:.5"><i></i></span>
-                    <span class="segment" style="--filled:.5"><i></i></span>
-                    <span class="segment" style="--filled:.5"><i></i></span>
-                    <span class="segment" style="--filled:.5"><i></i></span>
-                    <span class="segment" style="--filled:.5"><i></i></span>
-                    <span class="segment" style="--filled:.5"><i></i></span>
-                </div>
-            </div>
-            <div class="lane">
-                <div class="lane-name">
-                    <h2>1 conexão</h2>
-                    <p><small>6%</small>32,51 s</p>
-                </div>
-                <div class="map" role="img" aria-label="6% baixado em 1 trecho" data-status="downloading" data-map-one>
-                    <span class="segment" style="--filled:.063"></span>
-                </div>
-            </div>
-
-            <div class="controls" data-controls hidden>
-                <button class="button" type="button" data-button>Tocar</button>
-                <input type="range" min="0" max="32.51" step="0.01" value="0" aria-label="Tempo da medida, em segundos" data-time>
-                <span class="clock" data-clock aria-hidden="true">0,00 s</span>
-            </div>
-
-            <figcaption>
-                <p class="status" data-notice role="status">As barras mostram a medida aos 2,0 s.</p>
-                <p>Medida de 24/12/2026: arquivo de 32 MiB, servidor de teste do projeto em 127.0.0.1 limitado a 1 MiB/s por conexão. Nessa condição, 8 conexões foram 7,57 vezes mais rápidas. Em um site de verdade, o ganho depende de o servidor limitar cada conexão.</p>
-                <p>A barra de cima repete o <a href="data/trace.json">traço gravado</a> do download. A de baixo avança por igual até o <a href="data/measurements.json">tempo medido</a> com 1 conexão.</p>
-            </figcaption>
-        </figure>
-    </div>
-
-    <section id="app" class="section" aria-labelledby="app-title">
-        <h2 id="app-title">Cada trecho à vista</h2>
-        <p>A lista mostra o mapa de cada arquivo. O painel de baixo mostra o que cada conexão está trazendo, a velocidade e quanto falta.</p>
-        <figure class="window">
+    <section aria-labelledby="eight-title">
+        <h2 id="eight-title">Baixar em oito</h2>
+        <p>Na medida de 24/12/2026, o arquivo de 32 MiB levou <strong class="time">4,30 s</strong> com oito conexões e <strong class="time">32,51 s</strong> com uma: foi 7,57 vezes mais rápido.</p>
+        <p>O servidor era o de teste do projeto, em 127.0.0.1, limitado a 1 MiB/s por conexão. Em um site de verdade, o ganho depende de o servidor limitar cada conexão.</p>
+        <p>Com oito conexões, a prateleira segue o <a href="data/trace.json">traço gravado</a> de cada trecho.</p>
+        <p>Com uma, avança por igual até o <a href="data/measurements.json">tempo medido</a>. A queda, a troca e o erro mostram só o que acontece, sem tempo, porque esses não foram medidos.</p>
+        <p>No programa, a lista mostra o mapa de cada arquivo. O painel de baixo mostra o que cada conexão está trazendo, a velocidade e quanto falta.</p>
+        <figure>
             <a href="media/window-dark.png">
                 <picture>
                     <source media="(prefers-color-scheme: light)" srcset="media/window-light.png">
@@ -81,28 +38,50 @@
             </a>
             <figcaption>Janela real no macOS, baixando de um servidor de teste neste computador. A imagem foi gravada pela própria janela.</figcaption>
         </figure>
-        <dl class="facts">
-            <div><dt>Filas e agenda</dt><dd>Quantos baixam ao mesmo tempo em cada fila, e a que horas ela começa e para.</dd></div>
-            <div><dt>Categorias</dt><dd>Compactados, documentos, música, programas e vídeos, cada um na sua pasta. Dá para editar.</dd></div>
-            <div><dt>Limite</dt><dd>Um teto de velocidade para tudo, que vale mesmo com o download andando.</dd></div>
-            <div><dt>Terminal</dt><dd>O comando <code>fetchrush</code> usa o mesmo motor, sem abrir a janela.</dd></div>
-            <div><dt>Navegador</dt><dd>Extensão para o Chrome, carregada à mão da pasta <code>extension/</code>.</dd></div>
-            <div><dt>Sem conta</dt><dd>Nada de cadastro, anúncio ou telemetria. A lista fica numa pasta no seu computador.</dd></div>
-        </dl>
+    </section>
+
+    <section aria-labelledby="failures-title">
+        <h2 id="failures-title">Quando cai</h2>
+        <p>Se <a href="data/trace.json" data-case="drop">a conexão cai no meio</a>, ele pede de novo só o que falta daquele trecho. Se a rede demora a voltar, espera e tenta de novo sozinho.</p>
+        <p>Se o programa morre ou o computador desliga, na volta ele lê o diário do download e continua dali.</p>
+        <p>Se o servidor não entrega em partes, baixa em uma conexão só e marca “não retoma”, para você saber.</p>
+        <p>Se <a href="data/trace.json" data-case="short">o servidor entrega menos do que anunciou</a>, para com erro e não cria o arquivo com o nome final.</p>
+        <p>Há casos que nenhum programa detecta só pelo HTTP. Veja os <a href="https://github.com/edsuuu/fetchrush#limites-conhecidos">limites conhecidos</a>.</p>
+        <figure>
+            <video controls muted playsinline preload="metadata" width="1376" height="940" poster="media/fetchrush-poster.png" aria-label="Gravação de um download no Fetchrush">
+                <source src="media/fetchrush.mp4" type="video/mp4">
+                <a href="media/fetchrush.mp4">Baixar o vídeo</a>
+            </video>
+            <figcaption>Interface real do Fetchrush, renderizada fora da tela, contra o servidor de teste do projeto: um endereço é colado, o arquivo se divide em 8 trechos, é pausado, perde conexões, uma fica muda, as outras assumem o que falta e o arquivo final é conferido byte a byte. Sem som.</figcaption>
+        </figure>
+    </section>
+
+    <section aria-labelledby="changed-title">
+        <h2 id="changed-title">Quando o arquivo mudou</h2>
+        <p>Antes de continuar um arquivo, o Fetchrush confere se o servidor ainda está entregando a mesma versão dele.</p>
+        <p>Se <a href="data/trace.json" data-case="change">o arquivo muda no servidor</a>, descarta o que tinha, avisa e recomeça, para não misturar duas versões.</p>
+    </section>
+
+    <section aria-labelledby="queue-title">
+        <h2 id="queue-title">Fila e agenda</h2>
+        <p>Cada fila diz quantos arquivos baixam ao mesmo tempo, e a que horas ela começa e para.</p>
+        <p>Compactados, documentos, música, programas e vídeos vão cada um para a sua pasta. Dá para editar as categorias.</p>
+        <p>O limite é um teto de velocidade para tudo, que vale mesmo com o download andando.</p>
+        <p>Nada de cadastro, anúncio ou telemetria. A lista fica numa pasta no seu computador.</p>
         <div class="screens">
-            <figure>
-                <picture>
-                    <source media="(prefers-color-scheme: light)" srcset="media/screen-add-light.png">
-                    <img src="media/screen-add-dark.png" width="2200" height="1440" loading="lazy" alt="Formulário para adicionar um download, com o endereço, a pasta e a escolha entre começar agora ou esperar na fila.">
-                </picture>
-                <figcaption>Adicionar</figcaption>
-            </figure>
             <figure>
                 <picture>
                     <source media="(prefers-color-scheme: light)" srcset="media/screen-queues-light.png">
                     <img src="media/screen-queues-dark.png" width="2200" height="1440" loading="lazy" alt="Tela de filas, com a fila Principal ligada, o limite de downloads ao mesmo tempo e a opção de horário.">
                 </picture>
                 <figcaption>Filas e agenda</figcaption>
+            </figure>
+            <figure>
+                <picture>
+                    <source media="(prefers-color-scheme: light)" srcset="media/screen-add-light.png">
+                    <img src="media/screen-add-dark.png" width="2200" height="1440" loading="lazy" alt="Formulário para adicionar um download, com o endereço, a pasta e a escolha entre começar agora ou esperar na fila.">
+                </picture>
+                <figcaption>Adicionar</figcaption>
             </figure>
             <figure>
                 <picture>
@@ -119,79 +98,44 @@
                 <figcaption>Ajustes</figcaption>
             </figure>
         </div>
-        <p class="note">As quatro telas são da interface real, renderizadas fora da tela, com uma lista de exemplo atrás.</p>
+        <p class="soft">As quatro telas são da interface real, renderizadas fora da tela, com uma lista de exemplo atrás.</p>
     </section>
 
-    <section id="failures" class="section" aria-labelledby="failures-title">
-        <h2 id="failures-title">Quando o download dá errado</h2>
-        <p>Antes de continuar um arquivo, o Fetchrush confere se o servidor ainda está entregando a mesma versão dele.</p>
-        <figure class="window">
-            <video controls muted playsinline preload="metadata" width="1376" height="940" poster="media/fetchrush-poster.png" aria-label="Gravação de um download no Fetchrush">
-                <source src="media/fetchrush.mp4" type="video/mp4">
-                <a href="media/fetchrush.mp4">Baixar o vídeo</a>
-            </video>
-            <figcaption>Interface real do Fetchrush, renderizada fora da tela, contra o servidor de teste do projeto: um endereço é colado, o arquivo se divide em 8 trechos, é pausado, perde conexões, uma fica muda, as outras assumem o que falta e o arquivo final é conferido byte a byte. Sem som.</figcaption>
-        </figure>
-        <ul class="cases">
-            <li>
-                <h3>A conexão cai no meio</h3>
-                <div class="map" aria-hidden="true" data-status="downloading"><span class="segment full" style="--filled:1"></span><span class="segment" style="--filled:.7"></span><span class="segment" style="--filled:.35"></span><span class="segment" style="--filled:.8"></span></div>
-                <p>Pede de novo só o que falta daquele trecho. Se a rede demora a voltar, espera e tenta de novo sozinho.</p>
-            </li>
-            <li>
-                <h3>O programa morre ou o computador desliga</h3>
-                <div class="map" aria-hidden="true" data-status="paused"><span class="segment" style="--filled:.6"></span><span class="segment" style="--filled:.55"></span><span class="segment" style="--filled:.65"></span><span class="segment" style="--filled:.5"></span></div>
-                <p>Na volta, lê o diário do download e continua dali.</p>
-            </li>
-            <li>
-                <h3>O arquivo muda no servidor</h3>
-                <div class="map" aria-hidden="true" data-status="downloading"><span class="segment" style="--filled:.12"></span><span class="segment" style="--filled:.08"></span><span class="segment" style="--filled:.1"></span><span class="segment" style="--filled:.06"></span></div>
-                <p>Descarta o que tinha, avisa e recomeça, para não misturar duas versões.</p>
-            </li>
-            <li>
-                <h3>O servidor não entrega em partes</h3>
-                <div class="map" aria-hidden="true" data-status="downloading"><span class="segment" style="--filled:.4"></span></div>
-                <p>Baixa em uma conexão só e marca “não retoma”, para você saber.</p>
-            </li>
-            <li>
-                <h3>O servidor entrega menos do que anunciou</h3>
-                <div class="map" aria-hidden="true" data-status="error"><span class="segment" style="--filled:.72"></span></div>
-                <p>Para com erro e não cria o arquivo com o nome final.</p>
-            </li>
-        </ul>
-        <p>Há casos que nenhum programa detecta só pelo HTTP. Veja os <a href="https://github.com/edsuuu/fetchrush#limites-conhecidos">limites conhecidos</a>.</p>
+    <section aria-labelledby="extension-title">
+        <h2 id="extension-title">Extensão</h2>
+        <p>A extensão para o Chrome manda o link para o Fetchrush pelo botão direito. Ela é carregada à mão, da pasta <code>extension/</code>.</p>
+        <p>Assumir os downloads do navegador vem desligado. O <a href="https://github.com/edsuuu/fetchrush/blob/main/extension/README.md">passo a passo</a> diz como ligar.</p>
     </section>
 
-    <section id="start" class="section" aria-labelledby="start-title">
-        <h2 id="start-title">Começar</h2>
-        <p>Compile do código com o Rust 1.97.1 ou mais novo. O <a href="https://github.com/edsuuu/fetchrush#instalar">README</a> diz o que cada sistema pede.</p>
-        <div class="steps">
-            <div>
-                <h3>Compilar e abrir a janela</h3>
-                <pre><code>git clone https://github.com/edsuuu/fetchrush
-cd fetchrush
-cargo run --release -p fetchrush-app</code></pre>
-            </div>
-            <div>
-                <h3>Ou baixar pelo terminal</h3>
-                <pre><code># num terminal, o servidor de exemplo
+    <section aria-labelledby="build-title">
+        <h2 id="build-title">Compilar</h2>
+        <p>O comando <code>fetchrush</code> usa o mesmo motor, sem abrir a janela. Para experimentar sem usar a internet, o projeto traz um servidor de exemplo:</p>
+        <pre><code># num terminal, o servidor de exemplo
 cargo run --release -p fetchrush-faults -- \
   --size 64 --rate 1024
 # em outro
 cargo run --release -p fetchrush-cli -- \
   download http://127.0.0.1:4759/example.bin -o downloads</code></pre>
-                <p>Rodar o mesmo comando de novo continua de onde parou.</p>
-            </div>
-        </div>
+        <p>Rodar o mesmo comando de novo continua de onde parou.</p>
+        <p>O <a href="https://github.com/edsuuu/fetchrush">código</a> está sob a licença Apache-2.0.</p>
+        <p>A letra dos títulos é a Kanit, sob a <a href="fonts/OFL-kanit.txt">SIL Open Font License</a>.</p>
+        <p>Compile com o Rust 1.97.1 ou mais novo. O último comando abre a janela e leva ao README, que diz o que cada sistema pede.</p>
+        <pre><code>git clone https://github.com/edsuuu/fetchrush
+cd fetchrush</code></pre>
+        <a class="command" href="https://github.com/edsuuu/fetchrush#instalar"><code>cargo run --release -p fetchrush-app</code></a>
     </section>
 </main>
 
-<footer class="band footer">
-    <span>Apache-2.0</span>
-    <a href="https://github.com/edsuuu/fetchrush">Código</a>
-    <a href="https://github.com/edsuuu/fetchrush#limites-conhecidos">Limites conhecidos</a>
-    <a href="fonts/OFL-big-shoulders-display.txt">Licença da fonte de título</a>
-    <a href="fonts/OFL-ibm-plex-mono.txt">Licença da fonte de números</a>
-</footer>
+<aside class="shelf" aria-label="Downloads">
+    <div class="items" role="status" aria-atomic="false" data-items>
+        <div class="item" data-status="completed" aria-atomic="true">
+            <span class="name">teste-32mib.bin</span>
+            <span class="state" data-state>concluído com 8 conexões</span>
+            <span class="clock" data-clock>4,30 s</span>
+            <span class="bar" aria-hidden="true" data-bar><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i><i class="segment" style="--filled:1"></i></span>
+        </div>
+    </div>
+    <button class="button" type="button" data-case="drop" hidden>Derrubar a rede</button>
+</aside>
 </body>
 </html>

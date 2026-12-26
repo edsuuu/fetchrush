@@ -246,9 +246,9 @@ Composição do app: barra de ações no topo; lateral com estados, categorias e
 
 Os valores finais e o contraste são de quem implementa: um teste calcula a razão de contraste de cada par texto e fundo e falha abaixo de 4,5:1 (3:1 para o mapa e o anel de foco).
 
-- **Título:** Big Shoulders Display 700 e 800 (OFL-1.1). Em caixa alta nos títulos de diálogo e no site. O nome do arquivo no painel de detalhe usa a mesma fonte na grafia real, sem transformar: `Dados-v2.csv` e `dados-V2.csv` são arquivos diferentes e precisam aparecer diferentes, iguais ao que está no disco.
+- **Título:** Big Shoulders Display 700 e 800 (OFL-1.1). Em caixa alta nos títulos de diálogo. O nome do arquivo no painel de detalhe usa a mesma fonte na grafia real, sem transformar: `Dados-v2.csv` e `dados-V2.csv` são arquivos diferentes e precisam aparecer diferentes, iguais ao que está no disco.
 - **Texto:** IBM Plex Sans 400 e 600 (OFL-1.1). **Números, URL e tamanhos:** IBM Plex Mono 400 e 500 (OFL-1.1), para as colunas não dançarem.
-- O egui lê TTF e OTF, não WOFF2: o app embute os TTF dos repositórios dos autores, com tag, SHA-256 e licença em `assets/fonts/`. O site usa os WOFF2 de `@fontsource/big-shoulders-display` 5.3.1, `@ibm/plex-sans` 2.0.0 e `@ibm/plex-mono` 2.5.0, copiados para `site/fonts/`.
+- O egui lê TTF e OTF, não WOFF2: o app embute os TTF dos repositórios dos autores, com tag, SHA-256 e licença em `assets/fonts/`. A página usa a Kanit 700 e 800 itálico (OFL-1.1), nos WOFF2 de `@fontsource/kanit` 6.0.0, em `site/fonts/`; o texto dela é na fonte do sistema.
 - Tamanhos no app: 12 legenda, 13 corpo e tabela, 15 ênfase, 22 título. Espaços: 4, 8, 12, 16, 24.
 - Ícones: Phosphor, um conjunto só. Botão só com ícone tem nome acessível.
 - Estado nunca depende só de cor: ícone e texto acompanham.

@@ -320,3 +320,29 @@ Tomadas no planejamento, sem aprovação humana. O que falta: provar o Ctrl-C no
 | `fetchrush help` continua existindo | Desligar seria mais curto, mas tiraria um comando que já funcionava |
 | A ajuda do `fetchrush-faults` e do `cargo xtask` fica como está | São ferramentas de quem desenvolve |
 | A busca de nomes em português é um comando escrito em `docs/validation.md`, e não um teste | Lista de radicais acusa palavra inglesa parecida; num teste, viraria falha à toa |
+
+### Página refeita (etapa 3)
+
+| Decisão | Motivo |
+|---|---|
+| Os links e a prateleira têm uma função só por trás, `frameAt`, em `site/shelf.js`: recebe o traço, o instante e o que aconteceu (queda, troca, corte) e devolve estado e preenchimentos | Dá para conferir tudo em `node --test qa/shelf.test.ts`, sem navegador. Movimento reduzido é a mesma função no fim do tempo |
+| Quinto link, "o servidor entrega menos do que anunciou" | A ficha pede o estado "com erro" no item, e o texto já descrevia o caso. Sem o link, o estado só existiria no design system |
+| "Derrubar a rede" e "trocar o arquivo" valem para o download que está andando; sem nenhum, começam um | É o que o texto diz: "no meio do caminho" |
+| Dois downloads lado a lado a partir de 1400 px; abaixo disso, o mais novo | Comparar oito conexões com uma é a razão do produto. Em tela menor a barra ficaria curta demais para ler |
+| Depois de uma queda ou troca, a prateleira mostra a porcentagem no lugar do tempo | O tempo desses casos não foi medido. As pausas de 1,4 s (caiu) e 1 s (retomando) são só para dar tempo de ler |
+| O que falta do trecho é um contorno de 2 px por dentro; a ficha pede "sem borda" | O branco sobre o laranja dá 2,87:1 e não serve de fundo do trecho. Cheio, o trecho é um bloco sem borda, como na ficha |
+| Trecho caído em hachura, retomando em listras | A forma distingue os dois sem depender de cor |
+| A Kanit não tem algarismos tabulares: com o relógio andando, cada algarismo ocupa uma casa de largura fixa | Conferido na tabela GSUB dos WOFF2. A saída do programa seria a mono do sistema, mas a ficha pede Kanit nos tempos |
+| Todo link do texto tem 44 px de toque, com a linha do parágrafo de links mais alta | A regra do programa não isenta link em parágrafo. O teste também acusa um alvo por cima do outro |
+| O foco de link no texto é desenhado junto da letra, não em volta dos 44 px | Em volta, o contorno cortaria as linhas vizinhas |
+| Sem menu no alto; licença e código entram no texto de "Compilar" | A ficha: os links do texto são a navegação, e o comando é o último link |
+| Mudança só no `NOTICE`, no teste da prateleira ou no `page.yml` não dispara o `ci` | Nenhum dos três muda o que ele testa, e cada execução custa perto de 100 minutos da cota |
+
+Kanit: npm `@fontsource/kanit` 6.0.0, recortes `latin` e `latin-ext`, sem alteração. SHA-256:
+
+```
+ee9e1899c5da60095f58e5106352141473e939a77a39b74cd4d9740088a4389d  kanit-latin-700-italic.woff2
+1b8c76a400cddf2f43580e84c2bb671415fdbfe5d4a0d53b4ba9b010d32b9da2  kanit-latin-800-italic.woff2
+89d4db450fbbc969f67c812452c80168445ff9e5293b6c7d6d32645c496edaa1  kanit-latin-ext-700-italic.woff2
+84c2ec68b96030f505b01f6193f46060d15a13ccd39168298915f34505f69cb4  kanit-latin-ext-800-italic.woff2
+```
