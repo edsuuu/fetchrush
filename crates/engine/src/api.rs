@@ -25,7 +25,7 @@ use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
-use crate::domain::state::{Error, MAIN_QUEUE};
+use crate::domain::state::{Error, MAIN_QUEUE, readable_reason};
 use crate::journal::if_exists;
 use crate::probe::{Network, Target, address_refused, retry};
 use crate::service::{NewDownload, Service};
@@ -50,10 +50,10 @@ impl Api {
     ///
     /// # Errors
     ///
-    /// Porta ocupada, ou disco ao guardar o token e a porta.
-    pub async fn open(service: Arc<Service>, port: u16) -> io::Result<Self> {
+    /// Porta que o sistema não dá, ou disco ao guardar o token e a porta.
+    pub async fn open(service: Arc<Service>, port: u16) -> Result<Self, Error> {
         let token = token(service.data())?;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.map_err(|error| port_refused(&error))?;
         let port_file = service.data().join(PORT_FILE);
         fs::write(&port_file, port.to_string())?;
         let hosts = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
@@ -175,7 +175,8 @@ impl Context {
     async fn respond(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
         let (status, body) = match self.serve(request).await {
             Ok(served) => served,
-            Err((status, reason)) => (status, json!({ "error": reason })),
+            // Todo motivo sai por aqui, e a extensão mostra como veio.
+            Err((status, reason)) => (status, json!({ "error": readable_reason(&reason) })),
         };
         let mut response = Response::new(Full::new(Bytes::from(body.to_string())));
         *response.status_mut() = status;
@@ -196,8 +197,9 @@ impl Context {
             (&Method::POST, "/v1/downloads") => {
                 let body = Limited::new(request.into_body(), MAX_BODY).collect().await;
                 let body = body.map_err(|_| refusal(StatusCode::PAYLOAD_TOO_LARGE, "corpo acima de 64 KiB"))?;
-                let body = serde_json::from_slice(&body.to_bytes())
-                    .map_err(|error| refusal(StatusCode::BAD_REQUEST, &format!("pedido inválido: {error}")))?;
+                let body = serde_json::from_slice(&body.to_bytes()).map_err(|_| {
+                    refusal(StatusCode::BAD_REQUEST, "pedido inválido: o corpo não é o que a API espera")
+                })?;
                 let ids = self.add(body).await?;
                 Ok((StatusCode::CREATED, json!({ "ids": ids })))
             }
@@ -299,6 +301,15 @@ fn parse_address(text: &str) -> Result<Url, Refusal> {
         Some(reason) => Err((StatusCode::BAD_REQUEST, Error::Address(reason).to_string())),
         None => Ok(url),
     }
+}
+
+fn port_refused(error: &io::Error) -> Error {
+    let reason = match error.kind() {
+        io::ErrorKind::AddrInUse => "outro programa já usa essa porta",
+        io::ErrorKind::PermissionDenied => "o sistema não deixa usar essa porta",
+        _ => "o sistema recusou essa porta",
+    };
+    Error::Refused(reason.to_owned())
 }
 
 fn refusal(status: StatusCode, reason: &str) -> Refusal {

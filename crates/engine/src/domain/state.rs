@@ -110,6 +110,17 @@ const SECURITY_REASONS: [(&[&str], &str); 4] = [
     (&["certificate", "unknownissuer"], "o certificado do servidor não é de confiança"),
     (&[], "o servidor e o Fetchrush não se entenderam"),
 ];
+/// Os números são só os do Windows. "Input/output error" vem antes: fora dele, é o número 5.
+const DISK_REASONS: [(&[&str], &str); 7] = [
+    (&["input/output error"], "o disco não respondeu direito"),
+    (&["no space left", "quota", "os error 112)"], "não há espaço livre"),
+    (&["permission denied", "not permitted", "os error 5)"], "o sistema não deu permissão"),
+    (&["read-only", "os error 19)"], "o disco só aceita leitura"),
+    (&["no such file", "os error 2)", "os error 3)"], "a pasta ou o arquivo não existe"),
+    (&["os error 32)", "os error 33)"], "outro programa está usando o arquivo"),
+    (&[], "a leitura ou a gravação falhou"),
+];
+const REQUEST_REASONS: [(&[&str], &str); 1] = [(&[], "o endereço ou a configuração de rede não serve")];
 
 /// O motivo como a pessoa lê. O texto técnico, em inglês, fica como veio no `state.json` e no
 /// `list --json`: só a tela e o terminal passam por aqui.
@@ -118,6 +129,9 @@ pub fn readable_reason(reason: &str) -> String {
     let known: &[(&[&str], &str)] = match what {
         "não foi possível falar com o servidor" => &NETWORK_REASONS,
         "a conexão segura foi recusada" => &SECURITY_REASONS,
+        "não foi possível fazer o pedido" => &REQUEST_REASONS,
+        // O do `check_folder` já nasce em português e diz o que fazer.
+        "disco" if !technical.starts_with("a pasta ") => &DISK_REASONS,
         _ => return reason.to_owned(),
     };
     let technical = technical.to_lowercase();
@@ -422,6 +436,27 @@ mod tests {
             readable_reason(&certificate),
             "a conexão segura foi recusada: o certificado do servidor não é de confiança"
         );
+        let disk = [
+            ("Input/output error (os error 5)", "não respondeu"),
+            ("Acesso negado. (os error 5)", "permissão"),
+            ("Permission denied (os error 13)", "permissão"),
+            ("No space left on device (os error 28)", "espaço"),
+            ("Espaço insuficiente no disco. (os error 112)", "espaço"),
+            ("Read-only file system (os error 30)", "só aceita leitura"),
+            ("No such file or directory (os error 2)", "não existe"),
+            ("expected value at line 1 column 1", "falhou"),
+        ];
+        for (technical, expected) in disk {
+            let shown = readable_reason(&Error::from(io::Error::other(technical)).to_string());
+            assert!(shown.starts_with("disco: ") && shown.contains(expected), "{technical}: {shown}");
+            assert!(!shown.contains(technical), "{shown}");
+        }
+        assert_eq!(
+            readable_reason("não foi possível fazer o pedido: relative URL without a base"),
+            "não foi possível fazer o pedido: o endereço ou a configuração de rede não serve"
+        );
+        let offline = Error::from(io::Error::other("a pasta /Volumes/Fotos não está acessível; reconecte o disco"));
+        assert_eq!(readable_reason(&offline.to_string()), offline.to_string());
         for already in [Error::Page, Error::Http(503), Error::Address("falta o servidor")] {
             assert_eq!(readable_reason(&already.to_string()), already.to_string());
         }

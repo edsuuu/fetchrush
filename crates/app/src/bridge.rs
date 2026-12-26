@@ -2,7 +2,6 @@
 //! fazem esperar.
 
 use std::collections::HashMap;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,7 +12,9 @@ use tokio::runtime::Runtime;
 
 use fetchrush_engine::api::{self, Api};
 use fetchrush_engine::domain::state::{Queue, Settings, State};
-use fetchrush_engine::{Category, Error, Local, NaiveDateTime, NewDownload, Service, Timings, Url, address_refused};
+use fetchrush_engine::{
+    Category, Error, Local, NaiveDateTime, NewDownload, Service, Timings, Url, address_refused, readable_reason,
+};
 
 use crate::pace::{Meter, Pace};
 
@@ -280,14 +281,7 @@ fn open_api(runtime: &Runtime, service: &Arc<Service>, data: &Path, port: u16) -
     let open = runtime.block_on(Api::open(Arc::clone(service), port)).and_then(|api| Ok((api, api::token(data)?)));
     match open {
         Ok((api, token)) => (Some(api), ApiStatus::Listening { port, token }),
-        Err(error) => {
-            let reason = if error.kind() == ErrorKind::AddrInUse {
-                "outro programa já usa essa porta".to_owned()
-            } else {
-                error.to_string()
-            };
-            (None, ApiStatus::Failed { port, reason })
-        }
+        Err(error) => (None, ApiStatus::Failed { port, reason: readable_reason(&error.to_string()) }),
     }
 }
 
