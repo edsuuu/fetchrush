@@ -6,9 +6,10 @@ use std::path::PathBuf;
 
 use common::{Window, board, busy, change, lines, listening, many, open, requests, selected, session};
 use eframe::egui::accesskit::{Action, Role};
-use eframe::egui::{Event, Key, Modifiers, Pos2, Rect};
+use eframe::egui::{Event, Key, Modifiers, Pos2, Rect, ViewportId};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use fetchrush_app::bridge::{Board, List, Request};
+use fetchrush_engine::Timelike;
 use fetchrush_engine::domain::state::{Status, Theme};
 
 const SIZE: [f32; 2] = [1100.0, 720.0];
@@ -186,6 +187,19 @@ fn stalled_download_says_connecting_and_keeps_the_progress_in_sight() {
     assert!(selected && row.starts_with("ubuntu-26.04-desktop-arm64.iso, conectando") && row.contains("73%"), "{row}");
     assert!(!row.contains("baixando"), "{row}");
     window.get_by_label_contains("3,4 GiB de 4,7 GiB, esperando o servidor responder");
+}
+
+/// Sem download andando, ninguém mais pede quadro: a régua pede o da virada do minuto, e só ele.
+#[test]
+fn idle_window_asks_for_one_frame_at_the_turn_of_the_minute() {
+    let mut board = board(Vec::new(), Theme::Dark);
+    board.now = board.now.with_second(50).unwrap();
+    let window = open(board, SIZE, 1.0);
+    window.get_by_label("Agora, 21:40");
+
+    let delay = window.output().viewport_output[&ViewportId::ROOT].repaint_delay;
+
+    assert_eq!(delay.as_secs_f32().round(), 10.0, "{delay:?}");
 }
 
 #[test]
