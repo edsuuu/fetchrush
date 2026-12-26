@@ -50,6 +50,7 @@ class Download {
             segment.className = 'segment';
             return segment;
         });
+        delete element.dataset.status;
         this.part('bar').replaceChildren(...this.segments);
     }
 

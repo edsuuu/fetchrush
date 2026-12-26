@@ -9,7 +9,7 @@ import { SiteServer } from './site-server.ts';
 
 const EVIDENCE = join(Program.ROOT, 'docs/evidence');
 const PHOTOS = join(import.meta.dirname, 'test-results/photos');
-const ONE_LINE = '.item > :not(.bar), .button, .time, .command';
+const ONE_LINE = '.item > :not(.bar, .clock), .button, .time';
 const FINISHED = {
     eight: ['concluído com 8 conexões', '4,30 s'],
     one: ['concluído com 1 conexão', '32,51 s'],
