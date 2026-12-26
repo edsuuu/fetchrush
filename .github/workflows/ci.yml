@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, work/english]
+    branches: [main]
     # Página e documentação não mudam o que é testado aqui; a página tem o `page.yml`.
     paths-ignore: [site/**, docs/**, "**.md", NOTICE, qa/site.spec.ts, qa/site-server.ts, qa/page-audit.ts, qa/shelf.test.ts, .github/workflows/page.yml]
   pull_request:

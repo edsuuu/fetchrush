@@ -206,7 +206,6 @@ O vídeo foi visto, um quadro a cada 4 s. A Gravação de Tela não está libera
 7. **No tema claro da janela, o que falta baixar fica quase preto** (`#141414`) e chama mais que o laranja. O contraste passa.
 8. **`cargo run -p` compila de novo depois do `cargo build --release`.**
 9. **O teste de ordenação do repositório só clica "Nome".**
-10. **`work/english` está no gatilho do `ci.yml` e do `page.yml`.** Tirar quando a branch for juntada.
 
 ## Caminhos, segredos, autores e temporários
 

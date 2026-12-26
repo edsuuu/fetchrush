@@ -2,7 +2,7 @@ name: page
 
 on:
   push:
-    branches: [main, work/english]
+    branches: [main]
     paths: [site/**, qa/**, docs/design-system.html, .github/workflows/page.yml]
   pull_request:
     paths: [site/**, qa/**, docs/design-system.html, .github/workflows/page.yml]
