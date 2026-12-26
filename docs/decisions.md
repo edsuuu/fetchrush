@@ -418,3 +418,17 @@ O que ficou decidido:
 | A página mostra a lista de exemplo, e não mais a foto da janela real | No GitHub a janela real sai em 1024 px, sem densidade dobrada. Ela fica em `docs/evidence/design/window-*.png`, como prova |
 | Imagens e vídeo refeitos no GitHub, pela opção `images` do `ci` | Neste Mac, tela e gravação não rodam |
 | O tema de fábrica continua escuro | A ficha diz claro. Mudar troca a cara do programa para quem já usa: é decisão do dono |
+
+## Testes de tempo no Windows (26/12/2026)
+
+Sete testes caíam de vez em quando no `windows-latest`. Seis apostavam no relógio, e um defeito do produto piorava dois deles. Os números estão em `docs/validation.md`.
+
+| Decisão | Motivo |
+|---|---|
+| No Windows, o `.fetchrush` de 16 MiB ou mais é marcado como esparso pelo `fsutil`, antes de ganhar tamanho | Defeito real: `docs/architecture.md` prometia arquivo esparso, e o NTFS não faz isso sozinho. O primeiro bloco do último trecho fazia o sistema escrever zeros em tudo que vem antes, com o andamento parado: 5,2 s mais 2,1 s de gravação em 1 GiB, contra 0,1 ms mais 41 ms |
+| `fsutil`, e não `FSCTL_SET_SPARSE` direto | A chamada direta pede `unsafe`, que o projeto proíbe, e não achei no crates.io uma biblioteca só para isso. O `fsutil` custa de 10 a 30 ms por download e funciona sem administrador. Se ele falhar, sobra a espera de antes |
+| O servidor de falhas ganhou `holds_from`: fica mudo a partir de uma posição do arquivo | A pausa no meio dependia de o disco andar antes de a rede trazer o resto. Agora o fim só sai depois da pausa. Vale para todos os testes que usam `download_until`, não só para os dois que caíram |
+| O critério 11 conta segundos do servidor (`allowance`), e não do computador | Cada segundo dá mais 1 MiB a cada conexão, e o seguinte só começa com tudo no disco. Prova a divisão em oito conexões simultâneas sem medir o disco do GitHub. O tempo de relógio do processo inteiro continua no `cargo xtask measure` |
+| Os dois testes do critério 13 não gravam o diário durante a medida | O andamento só conta o que foi escrito, e cada gravação para o escritor. Com o diário a cada 50 ms, o teste media o disco. A tolerância, os 10 s e os 2 s não mudaram |
+| No Ctrl-C com o arquivo recém-terminado, a saída do processo é um cano entupido | Quem termina antes do sinal fica preso ao mostrar o caminho. O sinal sempre acha o processo vivo, com o arquivo pronto |
+| A porta livre do teste de Ajustes é a 4750 | Achada na matriz, depois do primeiro conserto: uma porta da faixa comum, solta por um instante, foi para o servidor de outro teste |
