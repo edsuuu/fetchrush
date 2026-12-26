@@ -1,7 +1,7 @@
 //! A coluna "Fila e agenda": as filas, que filtram a lista, e a régua das 24 horas com quem tem horário.
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Align2, Color32, Id, Rect, RichText, Sense, StrokeKind, Ui, Vec2, WidgetInfo, pos2};
+use eframe::egui::{Align2, Color32, Id, Rangef, Rect, RichText, Sense, StrokeKind, Ui, Vec2, WidgetInfo, pos2};
 use fetchrush_engine::domain::state::{Queue, Status};
 use fetchrush_engine::{NaiveDateTime, NaiveTime, Timelike};
 
@@ -62,7 +62,8 @@ pub fn draw(
     if area.height() < SMALLEST_RULER {
         return;
     }
-    ruler(ui, tokens, area);
+    let now_y = area.top() + area.height() * fraction_of_day(now.time());
+    ruler(ui, tokens, area, now_y);
     // ponytail: as filas dividem a largura em partes iguais; com quatro ou mais, só cabe o começo do
     // nome. Aí o caminho é uma lista por horário no lugar da régua.
     let width = (area.width() - RULER - 8.0) / scheduled.len().max(1) as f32;
@@ -70,14 +71,14 @@ pub fn draw(
         let left = area.left() + RULER + 8.0 + width * index as f32;
         blocks(ui, tokens, listing, queue, area.with_min_x(left).with_max_x(left + width - 2.0));
     }
-    mark_now(ui, tokens, area, now);
+    mark_now(ui, tokens, area.x_range(), now_y, now);
 }
 
 fn fraction_of_day(time: NaiveTime) -> f32 {
     time.num_seconds_from_midnight() as f32 / 86_400.0
 }
 
-fn ruler(ui: &Ui, tokens: &Tokens, area: Rect) {
+fn ruler(ui: &Ui, tokens: &Tokens, area: Rect, now_y: f32) {
     let line = area.left() + RULER;
     ui.painter().vline(line, area.y_range(), (2.0, tokens.text));
     let hour_height = area.height() / 24.0;
@@ -88,8 +89,9 @@ fn ruler(ui: &Ui, tokens: &Tokens, area: Rect) {
         let large = hour % numbered == 0;
         let tick = if large { 10.0 } else { 5.0 };
         ui.painter().hline(line - tick..=line, y, (2.0, tokens.text));
-        if large {
-            let number = components::numbers(ui, &hour.to_string(), theme::number(14.0), tokens.soft_text);
+        // O horário de agora fica no lugar do número que ele cobriria.
+        if large && (y - now_y).abs() > LINE {
+            let number = ui.painter().layout_no_wrap(hour.to_string(), theme::number(14.0), tokens.soft_text);
             let corner = pos2(line - tick - 5.0 - number.size().x, y - number.size().y / 2.0);
             ui.painter().galley(corner, number, tokens.soft_text);
         }
@@ -154,15 +156,14 @@ fn write_lines(ui: &Ui, area: Rect, lines: &[String], color: Color32) {
 }
 
 /// Onde o dia está. O número fica no lugar do da hora, na coluna da régua.
-fn mark_now(ui: &mut Ui, tokens: &Tokens, area: Rect, now: NaiveDateTime) {
-    let y = area.top() + area.height() * fraction_of_day(now.time());
+fn mark_now(ui: &mut Ui, tokens: &Tokens, across: Rangef, y: f32, now: NaiveDateTime) {
     let text = now.format("%H:%M").to_string();
-    let label = components::numbers(ui, &text, theme::number(14.0), tokens.on_highlight);
+    let label = ui.painter().layout_no_wrap(text.clone(), theme::number(14.0), tokens.on_highlight);
     let block = Rect::from_center_size(pos2(0.0, y), Vec2::new(label.size().x + 10.0, LINE + 2.0));
-    let block = block.translate(Vec2::new(area.left() - block.left(), 0.0));
+    let block = block.translate(Vec2::new(across.min - block.left(), 0.0));
     let response = ui.interact(block, Id::unique("now"), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("Agora, {text}")));
-    ui.painter().hline(area.x_range(), y, (3.0, tokens.highlight));
+    ui.painter().hline(across, y, (3.0, tokens.highlight));
     ui.painter().rect_filled(block, 0.0, tokens.highlight);
     let corner = Align2::CENTER_CENTER.align_size_within_rect(label.size(), block).min;
     ui.painter().galley(corner, label, tokens.on_highlight);

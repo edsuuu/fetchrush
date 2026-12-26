@@ -14,8 +14,10 @@ use crate::theme::{self, Tokens};
 use crate::{format, icons};
 
 /// Quanto a faixa cresce quando abre.
-pub const HEIGHT: f32 = 196.0;
+pub const HEIGHT: f32 = 232.0;
 const LINE: f32 = 24.0;
+/// Com esta altura, as oito conexões de fábrica aparecem sem rolar.
+const CONNECTION: f32 = 20.0;
 /// Daqui para cima cabem duas colunas de trechos.
 const TWO_COLUMNS: f32 = 520.0;
 
@@ -37,7 +39,7 @@ pub fn draw(ui: &mut Ui, tokens: &Tokens, listing: &Listing, download: &Download
     ui.add_space(10.0);
 
     let spare = ui.available_rect_before_wrap();
-    let border = spare.left() + (spare.width() * 0.36).clamp(230.0, 420.0);
+    let border = spare.left() + (spare.width() * 0.42).clamp(230.0, 480.0);
     // Filhos soltos: o que não couber é cortado, em vez de esticar a faixa sobre as outras.
     let mut side = |area: Rect| {
         let mut side = ui.new_child(UiBuilder::new().max_rect(area));
@@ -178,7 +180,7 @@ fn connections(ui: &mut Ui, tokens: &Tokens, download: &Download, pace: Option<&
     let columns = if ui.available_width() >= TWO_COLUMNS { 2 } else { 1 };
     let scrollable = ScrollArea::vertical().id_salt(("connections", download.id)).auto_shrink([false, true]);
     // Em ordem de leitura: o 2 fica ao lado do 1.
-    let output = scrollable.show_rows(ui, LINE, unfinished.len().div_ceil(columns), |ui, visible| {
+    let output = scrollable.show_rows(ui, CONNECTION, unfinished.len().div_ceil(columns), |ui, visible| {
         ui.spacing_mut().item_spacing.x = 24.0;
         let width = (ui.available_width() - 8.0 - 24.0 * (columns - 1) as f32) / columns as f32;
         for line in visible {
@@ -200,7 +202,7 @@ fn connection(
     (number, span): (usize, &Span),
     pace: Option<&Pace>,
 ) {
-    let (area, response) = ui.allocate_exact_size(Vec2::new(width, LINE), Sense::hover());
+    let (area, response) = ui.allocate_exact_size(Vec2::new(width, CONNECTION), Sense::hover());
     let rate = pace.and_then(|pace| pace.segments.get(&span.start)).copied().unwrap_or(0);
     let (finished, size) = (span.position - span.start, span.end - span.start);
     let status = match download.status {
@@ -216,7 +218,7 @@ fn connection(
         WidgetInfo::labeled(Role::ListItem, true, name)
     });
     let write = |right: f32, text: &str, color: Color32| {
-        let galley = components::numbers(ui, text, theme::number(14.0), color);
+        let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::number(14.0), color);
         components::centered_text(ui, right - galley.size().x, area, galley, color);
     };
     write(area.left() + 18.0, &number.to_string(), tokens.text);

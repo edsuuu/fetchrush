@@ -2,7 +2,7 @@
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{
-    Align, Frame, Id, Key, Layout, Modal, RichText, ScrollArea, TextEdit, Ui, UiKind, Vec2, WidgetInfo,
+    Align, Frame, Id, Key, Layout, Margin, Modal, RichText, ScrollArea, TextEdit, Ui, UiKind, Vec2, WidgetInfo,
 };
 
 use crate::components::{self, Weight, button};
@@ -13,6 +13,7 @@ use crate::theme::{self, Tokens};
 const OUTSIDE_BODY: f32 = 228.0;
 /// Coluna da lista nos diálogos de filas e de categorias.
 const LIST_WIDTH: f32 = 208.0;
+const RING: i8 = 6;
 
 /// Devolve o que o conteúdo devolveu e se a pessoa apertou Esc ou clicou fora.
 pub fn open<T>(ui: &Ui, tokens: &Tokens, title: &str, width: f32, content: impl FnOnce(&mut Ui) -> T) -> (T, bool) {
@@ -22,8 +23,6 @@ pub fn open<T>(ui: &Ui, tokens: &Tokens, title: &str, width: f32, content: impl 
         Modal::new(Id::unique("dialog")).backdrop_color(theme::BACKDROP).frame(frame_style).show(ui.ctx(), |ui| {
             ui.set_width(width.min(ui.ctx().content_rect().width() - 64.0));
             ui.spacing_mut().item_spacing = Vec2::new(12.0, 0.0);
-            // O anel de foco sai 5 px para fora do campo, e o corpo que rola o cortaria.
-            ui.visuals_mut().clip_rect_margin = 5.0;
             // O papel de diálogo é do egui, no nó de fora; faltam o nome e o aviso de que o resto espera.
             let outside = ui.stack().iter().find(|layer| layer.kind() == Some(UiKind::Modal));
             if let Some(outside) = outside.map(|layer| layer.unique_id) {
@@ -45,11 +44,18 @@ pub fn body<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
     let height = ui.ctx().content_rect().height() - OUTSIDE_BODY;
     // O mínimo também: sem ele o egui não passa do tamanho inicial de uma área, 400 px.
     let scrollable = ScrollArea::vertical().id_salt("body").max_height(height).min_scrolled_height(height);
-    let output = scrollable.auto_shrink([false, true]).show(ui, |ui| {
-        let finished = content(ui);
-        show_the_focus(ui);
-        finished
+    // O anel de foco sai 5 px para fora do botão, e a área que rola o cortaria: ela é mais larga que o
+    // conteúdo.
+    let scrollable = scrollable.auto_shrink([false, true]).content_margin(Margin::symmetric(RING, 0));
+    let wider = Frame::new().outer_margin(Margin::symmetric(-RING, 0));
+    let output = wider.show(ui, |ui| {
+        scrollable.show(ui, |ui| {
+            let finished = content(ui);
+            show_the_focus(ui);
+            finished
+        })
     });
+    let output = output.inner;
     components::name_scroll(ui, output.id, "Rolar o formulário");
     output.inner
 }

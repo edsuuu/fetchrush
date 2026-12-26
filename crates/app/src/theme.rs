@@ -63,6 +63,7 @@ pub fn tokens(theme: Theme) -> &'static Tokens {
 /// Escurece a janela atrás de um diálogo, nos dois temas.
 pub const BACKDROP: Color32 = Color32::from_black_alpha(140);
 pub const RADIUS: CornerRadius = CornerRadius::ZERO;
+pub const SCROLL_BAR: f32 = 6.0;
 /// Altura dos controles.
 pub const HEIGHT: f32 = 32.0;
 
@@ -168,7 +169,9 @@ fn metrics(style: &mut Style) {
     style.spacing.icon_spacing = 8.0;
     style.spacing.scroll = ScrollStyle::solid();
     style.spacing.scroll.bar_inner_margin = 0.0;
-    style.spacing.scroll.bar_width = 8.0;
+    style.spacing.scroll.bar_width = SCROLL_BAR;
+    // Tinta chapada até a borda: o esfumado do egui parece um degradê na barra do download.
+    style.spacing.scroll.fade.strength = 0.0;
     // Sem isto a alça teria a cor do fundo.
     style.spacing.scroll.foreground_color = true;
     style.interaction.selectable_labels = false;

@@ -84,13 +84,15 @@ pub fn tab(ui: &mut Ui, tokens: &Tokens, data: &Tab) -> Response {
     /// Uma categoria de nome comprido não pode tomar a linha inteira.
     const LARGEST_TEXT: f32 = 200.0;
     let &Tab { icon, text, count, chosen, width } = data;
-    let (height, margin, text_start) = if icon.is_some() { (HEIGHT, 8.0, 30.0) } else { (40.0, 14.0, 14.0) };
+    // Na janela estreita as seis abas de fábrica ainda cabem em uma linha.
+    let side = if ui.ctx().content_rect().width() < 900.0 { 10.0 } else { 14.0 };
+    let (height, margin, text_start) = if icon.is_some() { (HEIGHT, 8.0, 30.0) } else { (40.0, side, side) };
     let (font, number) = match icon {
         Some(_) if chosen => (theme::emphasis(), theme::number(14.0)),
         Some(_) => (theme::body(), theme::number(14.0)),
         None => (theme::number(18.0), theme::number(14.0)),
     };
-    let number = numbers(ui, &count.to_string(), number, Color32::PLACEHOLDER);
+    let number = ui.painter().layout_no_wrap(count.to_string(), number, Color32::PLACEHOLDER);
     let beside = 8.0 + number.size().x + margin;
     let largest = width.map_or(LARGEST_TEXT, |width| width - text_start - beside);
     let label = truncated_text(ui, text, font, Color32::PLACEHOLDER, largest);
@@ -119,8 +121,9 @@ pub fn tab(ui: &mut Ui, tokens: &Tokens, data: &Tab) -> Response {
     if truncated { response.on_hover_text(text) } else { response }
 }
 
-/// A Kanit não tem algarismo tabular: cada um ocupa a largura do mais largo, para o número não dançar.
-pub fn numbers(ui: &Ui, text: &str, font: FontId, color: Color32) -> Arc<Galley> {
+/// A Kanit não tem algarismo tabular: no relógio cada um ocupa a largura do mais largo, para ele não
+/// dançar a cada segundo.
+pub fn clock(ui: &Ui, text: &str, font: FontId, color: Color32) -> Arc<Galley> {
     ui.fonts_mut(|fonts| {
         let widest = ('0'..='9').map(|digit| fonts.glyph_width(&font, digit)).fold(0.0, f32::max);
         let format = TextFormat::simple(font.clone(), color);

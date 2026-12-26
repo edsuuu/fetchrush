@@ -53,6 +53,7 @@ jobs:
           name: window-images
           path: |
             docs/evidence/design/app-*.png
+            docs/evidence/design/window-*.png
             site/media
 
   test:

@@ -190,6 +190,17 @@ fn queues_in_the_smallest_window() {
         window.get_by_label("Filas e agenda").click();
         window.run();
         window.get_by_label("Ligar e desligar por horário").click();
+        window.run();
+        // O anel de foco sai do botão, e a área que rola não pode cortá-lo.
+        window.get_by_label("Nova fila").focus();
+    });
+}
+
+#[test]
+fn order_menu_in_the_smallest_window() {
+    let mut results = SnapshotResults::new();
+    capture(&mut results, "order-short", &session(), &[[760.0, 480.0]], |window| {
+        window.get_by_label("Ordem: chegada").click();
     });
 }
 

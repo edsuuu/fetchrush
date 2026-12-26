@@ -13,15 +13,21 @@ use crate::{Outcome, binary, cargo, succeed, temporary_folder};
 const BUILD: Duration = Duration::from_secs(60 * 60);
 const WINDOW: Duration = Duration::from_secs(30);
 
-/// As imagens conferidas por `crates/app/tests/images.rs` que a página também mostra.
-const SCREENS: [&str; 4] = ["add", "queues", "categories", "settings"];
+/// As imagens conferidas por `crates/app/tests/images.rs` que a página também mostra, e o nome lá.
+const SCREENS: [(&str, &str); 5] = [
+    ("list", "window"),
+    ("add", "screen-add"),
+    ("queues", "screen-queues"),
+    ("categories", "screen-categories"),
+    ("settings", "screen-settings"),
+];
 
 pub async fn capture(root: &Path) -> Outcome {
     let media = root.join("site/media");
-    for screen in SCREENS {
+    for (screen, name) in SCREENS {
         for theme in ["dark", "light"] {
             let checked = root.join(format!("docs/evidence/design/app-{screen}-{theme}-1100.png"));
-            fs::copy(checked, media.join(format!("screen-{screen}-{theme}.png")))?;
+            fs::copy(checked, media.join(format!("{name}-{theme}.png")))?;
         }
     }
 
@@ -43,9 +49,10 @@ pub async fn capture(root: &Path) -> Outcome {
         publish("blender-5.0-linux-x64.tar.xz", 48, Some(500), false),
         publish("acervo-de-mapas-1970.zip", 24, Some(900), true),
     ];
+    // A janela de verdade sai do tamanho da tela em que ela abre: fica como prova, não vai para a página.
     for (theme, name) in [(Theme::Dark, "window-dark.png"), (Theme::Light, "window-light.png")] {
-        photograph(root, &ready, &running, theme, &media.join(name)).await?;
-        println!("gravada: site/media/{name}");
+        photograph(root, &ready, &running, theme, &root.join("docs/evidence/design").join(name)).await?;
+        println!("gravada: docs/evidence/design/{name}");
     }
     Ok(())
 }

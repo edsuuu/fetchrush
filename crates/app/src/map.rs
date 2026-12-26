@@ -80,8 +80,8 @@ pub fn draw(
     let painter = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
     let color = segment_color(&download.status, tokens);
     if matches!(download.status, Status::Completed { .. }) {
-        // Inteiro de novo, sem corte.
-        painter.rect_filled(area, 0.0, color);
+        // Inteiro de novo, sem corte, e fino: quem ainda anda chama mais que quem já acabou.
+        painter.rect_filled(Rect::from_center_size(area.center(), Vec2::new(area.width(), 6.0)), 0.0, color);
         return;
     }
     outline(&painter, area, color);

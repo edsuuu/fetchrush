@@ -11,7 +11,6 @@ mod remove;
 mod settings;
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::containers::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
     Align, CentralPanel, Context, Event, FocusDirection, Frame, Key, Layout, Margin, Modifiers, Panel, Popup, Rect,
     RichText, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
@@ -483,7 +482,10 @@ impl Screen {
     /// O estado, dentro da aba, e a ordem da lista.
     fn refine(&mut self, ui: &mut Ui, tokens: &Tokens) {
         ui.horizontal(|ui| {
-            ui.scope(|ui| {
+            // Sem espaço, os estados quebram em duas linhas e a ordem vira só o ícone.
+            let room = Vec2::new(ui.available_width() - HEIGHT - 8.0, HEIGHT);
+            ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                ui.spacing_mut().item_spacing.x = if room.x < 640.0 { 0.0 } else { 8.0 };
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
                     node.set_role(Role::TabList);
                     node.set_label("Estado");
@@ -559,10 +561,9 @@ impl Screen {
         // Uma só escolhida abre na própria faixa.
         let only = self.selection.ids.iter().next().filter(|_| self.selection.ids.len() == 1);
         let open = only.and_then(|only| self.view.ids.iter().position(|id| id == only));
-        let mut scrollable = ScrollArea::vertical()
-            .id_salt("list")
-            .auto_shrink(false)
-            .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible);
+        let mut scrollable = ScrollArea::vertical().id_salt("list").auto_shrink(false);
+        // O lugar da barra de rolagem fica guardado: as faixas não mudam de largura quando ela aparece.
+        let width = ui.available_width() - theme::SCROLL_BAR;
         if let Some(index) = self.scrolling.show.take() {
             let top = lane_top(index, open);
             let bottom = lane_top(index + 1, open);
@@ -589,6 +590,8 @@ impl Screen {
                     ui.set_height(lane_top(total, open));
                     let area = ui.max_rect();
                     let visible = lane_at(viewport.min.y, open)..(lane_at(viewport.max.y, open) + 1).min(total);
+                    let end = area.top() + lane_top(total, open);
+                    ui.painter().hline(area.left()..=area.left() + width, end - 0.5, (1.0, tokens.line));
                     // O Tab entra pela linha do cursor ou, se ela não está à vista, pela primeira,
                     // que devolve o foco ao cursor: as teclas agem nele.
                     let cursor = selection.cursor.and_then(|cursor| {
@@ -609,7 +612,7 @@ impl Screen {
                             focusable: index == focusable,
                         };
                         let corner = pos2(area.left(), area.top() + lane_top(index, open));
-                        let lane = Rect::from_min_size(corner, Vec2::new(area.width(), LANE));
+                        let lane = Rect::from_min_size(corner, Vec2::new(width, LANE));
                         let response = list::row(ui, tokens, splits, lane, &data, reduce_motion);
                         if open == Some(index) {
                             open_lane(ui, tokens, lane, listing, download, requests);
@@ -681,7 +684,7 @@ impl Screen {
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             let text = format::speed(speed);
-            let number = components::numbers(ui, &text, theme::number(22.0), tokens.text);
+            let number = ui.painter().layout_no_wrap(text.clone(), theme::number(22.0), tokens.text);
             // Largura mínima: o número muda o tempo todo e o resto não pode andar.
             let size = Vec2::new(number.size().x.max(124.0), HEIGHT);
             let (area, response) = ui.allocate_exact_size(size, Sense::hover());

@@ -331,10 +331,10 @@ pub fn row(ui: &mut Ui, tokens: &Tokens, splits: &mut Splits, area: Rect, data: 
 
     let right = area.right() - MARGIN;
     let bar_end = right - CLOCK_WIDTH - MARGIN;
-    let bar = Rect::from_center_size(
-        pos2(bar_end - area.width() / 4.0, area.center().y),
-        Vec2::new(area.width() / 2.0, BAR_HEIGHT),
-    );
+    // Na janela estreita a barra cede lugar ao nome.
+    let bar_width = area.width() * if area.width() < 640.0 { 0.34 } else { 0.5 };
+    let bar =
+        Rect::from_center_size(pos2(bar_end - bar_width / 2.0, area.center().y), Vec2::new(bar_width, BAR_HEIGHT));
     let left = area.left() + MARGIN;
     let name_width = bar.left() - MARGIN - left;
     let full_name = shown_name(download);
@@ -354,13 +354,13 @@ pub fn row(ui: &mut Ui, tokens: &Tokens, splits: &mut Splits, area: Rect, data: 
     map::draw(ui, tokens, splits, (bar, behind), download, pace, reduce_motion);
 
     let (large, small) = clock_and_speed(download, pace);
-    let number = |y: f32, text: String, size: f32, color: Color32| {
-        let galley = components::numbers(ui, &text, theme::number(size), color);
+    let number = |y: f32, galley: Arc<Galley>, color: Color32| {
         let corner = pos2(right - galley.size().x, y - galley.size().y / 2.0);
         ui.painter().galley(corner, galley, color);
     };
-    number(area.top() + 21.0, large, 26.0, tokens.text);
-    number(area.top() + 43.0, small, 14.0, tokens.soft_text);
+    number(area.top() + 21.0, components::clock(ui, &large, theme::number(26.0), tokens.text), tokens.text);
+    let small = ui.painter().layout_no_wrap(small, theme::number(14.0), tokens.soft_text);
+    number(area.top() + 43.0, small, tokens.soft_text);
 
     components::focus(ui, tokens, &response);
     if !truncated {

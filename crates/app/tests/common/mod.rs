@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use eframe::egui::UiBuilder;
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -48,7 +49,11 @@ pub fn open(board: Board, size: [f32; 2], scale: f32) -> Window {
     let case = Case { screen: Screen::default(), board, requests: Vec::new() };
     let mut window = Harness::builder().with_size(size).with_pixels_per_point(scale).build_ui_state(
         |ui, case: &mut Case| {
-            let requests = case.screen.draw(ui, &case.board);
+            // O egui_kittest deixa 8 px em volta. Aqui a tela ocupa a janela toda, como no aplicativo.
+            let whole = ui.ctx().content_rect();
+            let mut inside = ui.new_child(UiBuilder::new().max_rect(whole));
+            inside.set_clip_rect(whole);
+            let requests = case.screen.draw(&mut inside, &case.board);
             case.requests.extend(requests);
         },
         case,
