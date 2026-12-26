@@ -362,3 +362,23 @@ Quem conferiu não desenhou a página. O que as fotos mostraram e o que mudou:
 | Saiu o `npm run record`: as fotos da página no repositório vêm do artefato `page-photos` do CI | Teste de navegador não roda no Mac, e a mesma foto saía de dois lugares |
 | Na foto da página inteira a janela cresce até a altura da página | Antes a prateleira, que é presa na tela, saía no meio do texto |
 | Imagens da janela e das quatro telas refeitas com `cargo xtask capture` | As de antes mostravam a pasta temporária com o nome antigo do projeto. O vídeo já tinha o nome novo e ficou |
+
+### README, validação e conferência final (etapa 5)
+
+O que mudou entre o plano e a execução:
+
+| Plano | O que aconteceu |
+|---|---|
+| Até três execuções do `ci` para o Ctrl-C no Windows, com `windows-sys` de reserva | Passou na primeira. `windows-sys` não entrou |
+| Página fechada com o `page` verde na ponta | Não fechou. O GitHub deixou de iniciar os jobs da conta por pagamento ou limite de gastos, e o último commit da página (`1a78b06`) nunca rodou num navegador. O último verde é `fb2fd12` |
+| Imagens novas da página em `docs/evidence/design/` | Ficaram as antigas. As fotos que existem mostram o nome antigo do projeto na imagem da janela, ou são de uma versão que já mudou |
+| Dois commits com `Co-Authored-By` deixados no histórico | Já não estavam lá: o histórico foi reescrito em 24/12/2026, antes do primeiro envio. Nada a fazer |
+| Links da página conforme a ficha | Entrou um quinto, o do servidor que entrega menos (etapa 3) |
+
+| Decisão | Motivo |
+|---|---|
+| O critério 32 está como "não testado" na versão atual, e não como "passou" | O conserto de 320 px foi feito por conta de largura. Só o navegador prova |
+| Nenhum navegador foi aberto no Mac para contornar o bloqueio | Está proibido neste computador. A prova espera o GitHub voltar |
+| O critério 30 passa com o macOS provado só localmente | O minuto de macOS custa dez vezes mais; o `workflow_dispatch` com a opção só funciona depois que o arquivo estiver na `main` |
+| A pasta padrão de `add` e de `download` continua diferente, e o README diz | É regra do produto: `download` age como `curl`, na pasta em que a pessoa está; `add` entrega à fila, que não tem pasta atual |
+| O `CONTRIBUTING.md` deixou de pedir os três navegadores antes do PR | O `page` já roda no PR e guarda as fotos. O comando local continua lá, como opção |
