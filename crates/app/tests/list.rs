@@ -173,6 +173,21 @@ fn row_tells_status_progress_speed_time_and_reason() {
     assert!(with_warning.len() > "partituras-dominio-publico.tar.gz, concluído, 38,0 MiB".len(), "{with_warning}");
 }
 
+/// A rede caiu no meio: sem nenhum trecho recebendo, o motor diz "conectando" e a tela acompanha.
+#[test]
+fn stalled_download_says_connecting_and_keeps_the_progress_in_sight() {
+    let mut window = open_session();
+    change(&mut window, |listing| {
+        listing.state.downloads[0].status = Status::Connecting;
+        listing.paces.remove(&1);
+    });
+    window.run();
+    let (row, selected) = lines(&window).remove(0);
+    assert!(selected && row.starts_with("ubuntu-26.04-desktop-arm64.iso, conectando") && row.contains("73%"), "{row}");
+    assert!(!row.contains("baixando"), "{row}");
+    window.get_by_label_contains("3,4 GiB de 4,7 GiB, esperando o servidor responder");
+}
+
 #[test]
 fn unknown_size_never_becomes_a_percent() {
     let only = session().into_iter().filter(|(download, _)| download.id == 3).collect();
