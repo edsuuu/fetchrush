@@ -365,8 +365,18 @@ fn choosing_an_order_sorts_and_the_filter_leaves_no_hidden_selection() {
     assert_eq!(order(&mut window, "Nome"), "acervo-de-mapas-1970.zip");
     window.get_by_label("Ordem: nome");
     assert_eq!(order(&mut window, "Nome, crescente"), "ubuntu-26.04-desktop-arm64.iso");
-    assert_eq!(order(&mut window, "Tamanho"), "acervo-de-mapas-1970.zip");
-    assert_eq!(order(&mut window, "Chegada"), "ubuntu-26.04-desktop-arm64.iso");
+    for (choice, on_top) in [
+        ("Tamanho", "acervo-de-mapas-1970.zip"),
+        ("Progresso", "acervo-de-mapas-1970.zip"),
+        ("Estado", "ubuntu-26.04-desktop-arm64.iso"),
+        ("Velocidade", "big-buck-bunny-1080p.mp4"),
+        ("Tempo restante", "ubuntu-26.04-desktop-arm64.iso"),
+        ("Fila", "ubuntu-26.04-desktop-arm64.iso"),
+        ("Chegada", "ubuntu-26.04-desktop-arm64.iso"),
+    ] {
+        assert_eq!(order(&mut window, choice), on_top, "{choice}");
+        window.get_by_label(&format!("Ordem: {}", choice.to_lowercase()));
+    }
 
     window.get_by_label_contains("Pausados").click();
     window.run();

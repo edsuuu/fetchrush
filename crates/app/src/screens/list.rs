@@ -248,20 +248,23 @@ fn shown_reason(download: &Download) -> Option<String> {
 
 /// A linha embaixo do nome: o estado e o quanto já veio ou, no erro, o motivo.
 fn summary(download: &Download) -> String {
-    let status = shown_status(&download.status);
+    let mut status = shown_status(&download.status).to_owned();
+    if let (Status::Queued, Some(queue)) = (&download.status, &download.queue) {
+        status = format!("{status} {queue}");
+    }
     if let Some(reason) = shown_reason(download) {
         return format!("{status}, {reason}");
     }
     match download.total {
         _ if matches!(download.status, Status::Completed { .. }) => match download.warnings.first() {
             Some(warning) => format!("{status}, {warning}"),
-            None => status.to_owned(),
+            None => status,
         },
         Some(total) if download.downloaded > 0 => {
             format!("{status}, {} de {}", format::percent(download.downloaded, total), format::bytes(total))
         }
         None if download.downloaded > 0 => format!("{status}, {} baixados", format::bytes(download.downloaded)),
-        _ => status.to_owned(),
+        _ => status,
     }
 }
 
@@ -443,7 +446,7 @@ mod tests {
         let failure = "não foi possível falar com o servidor: Connection refused (os error 61)".to_owned();
         let waiting = Download { failure: Some(failure.clone()), ..download(1, "a.iso", Status::Queued) };
         let expected = "não foi possível falar com o servidor: o servidor recusou a conexão";
-        assert_eq!(summary(&waiting), format!("na fila, {expected}; tenta de novo sozinho"));
+        assert_eq!(summary(&waiting), format!("na fila Principal, {expected}; tenta de novo sozinho"));
         let stopped = download(1, "a.iso", Status::Error { reason: failure });
         assert_eq!(accessible_label(&stopped, None), format!("a.iso, erro, {expected}"));
     }
